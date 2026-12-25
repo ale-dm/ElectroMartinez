@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { validateCoupon, calculateCouponDiscount, toCents, fromCents } = require('../services/pricingService');
 
 const couponSchema = new mongoose.Schema({
     code: {
@@ -79,61 +80,17 @@ couponSchema.index({ isActive: 1, expiryDate: 1 });
 
 // Método para verificar si el cupón es válido
 couponSchema.methods.isValid = function() {
-    const now = new Date();
-    
-    // Verificar si está activo
-    if (!this.isActive) {
-        return { valid: false, message: 'Este cupón no está disponible' };
-    }
-    
-    // Verificar si ha expirado
-    if (this.expiryDate < now) {
-        return { valid: false, message: 'Este cupón ha expirado' };
-    }
-    
-    // Verificar límite de uso
-    if (this.usageLimit && this.usedCount >= this.usageLimit) {
-        return { valid: false, message: 'Este cupón ha alcanzado su límite de uso' };
-    }
-    
-    return { valid: true, message: 'Cupón válido' };
+    const validation = validateCoupon(this);
+    return { valid: validation.valid, message: validation.message };
 };
 
-// Método para calcular el descuento
-couponSchema.methods.calculateDiscount = function(subtotal, cart) {
-    // Verificar compra mínima
-    if (subtotal < this.minPurchase) {
-        return {
-            applicable: false,
-            discount: 0,
-            message: `Compra mínima requerida: ${this.minPurchase.toFixed(2)}€`
-        };
-    }
-    
-    // Calcular descuento según tipo
-    let discountAmount = 0;
-    
-    if (this.type === 'percentage') {
-        discountAmount = (subtotal * this.discount) / 100;
-        
-        // Aplicar descuento máximo si existe
-        if (this.maxDiscount && discountAmount > this.maxDiscount) {
-            discountAmount = this.maxDiscount;
-        }
-    } else {
-        // Descuento fijo
-        discountAmount = this.discount;
-        
-        // El descuento no puede ser mayor que el subtotal
-        if (discountAmount > subtotal) {
-            discountAmount = subtotal;
-        }
-    }
-    
+// Método para calcular el descuento (los importes se calculan en céntimos enteros)
+couponSchema.methods.calculateDiscount = function(subtotal) {
+    const result = calculateCouponDiscount(this, toCents(subtotal) || 0);
     return {
-        applicable: true,
-        discount: Math.round(discountAmount * 100) / 100,
-        message: `Cupón aplicado: -${discountAmount.toFixed(2)}€`
+        applicable: result.applicable,
+        discount: fromCents(result.discountCents),
+        message: result.message
     };
 };
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -8,10 +8,11 @@ import { Elements } from '@stripe/react-stripe-js';
 import { FaCcVisa, FaCcMastercard, FaApplePay, FaGooglePay, FaPaypal } from 'react-icons/fa';
 import { SiRevolut } from 'react-icons/si';
 import Container from '../components/container/Container';
-import { selectCartItems, selectCartTotal, clearCart } from '../data/reducers/cart';
+import { selectCartItems, clearCart } from '../data/reducers/cart';
 import { URLDevelopment } from '../helpers/URL';
 import { STRIPE_PUBLISHABLE_KEY } from '../config/stripe';
 import StripeCheckoutForm from '../components/StripeCheckoutForm';
+import useCartQuote from '../helpers/useCartQuote';
 
 // Inicializar Stripe
 const stripePromise = loadStripe(STRIPE_PUBLISHABLE_KEY);
@@ -20,16 +21,16 @@ const Checkout = () => {
     const dispatch = useDispatch();
     const navigate = useNavigate();
     const items = useSelector(selectCartItems);
-    const subtotal = useSelector(selectCartTotal);
     const isAuth = useSelector(state => state.auth.isAuthenticated);
     const user = useSelector(state => state.auth.user);
 
     const [loading, setLoading] = useState(false);
     const [couponCode, setCouponCode] = useState('');
-    const [appliedCoupon, setAppliedCoupon] = useState(null);
-    const [couponDiscount, setCouponDiscount] = useState(0);
+    const [appliedCouponCode, setAppliedCouponCode] = useState('');
     const [validatingCoupon, setValidatingCoupon] = useState(false);
+    const pendingCouponRef = useRef(null);
     const [clientSecret, setClientSecret] = useState('');
+    const [intentAmountCents, setIntentAmountCents] = useState(null);
     const [selectedPaymentType, setSelectedPaymentType] = useState(''); // 'card', 'paypal', 'revolut_pay', 'google_pay', 'apple_pay'
     const [formData, setFormData] = useState({
         fullName: user?.name || '',
@@ -43,42 +44,101 @@ const Checkout = () => {
         paymentMethod: 'stripe'
     });
 
-    const taxRate = 0.21; // IVA 21%
-    const tax = (subtotal - couponDiscount) * taxRate;
-    const shipping = 0; // Envío gratis
-    const total = subtotal + tax + shipping - couponDiscount;
+    const { quote, loading: quoteLoading, error: quoteError, changes, retry } = useCartQuote(items, appliedCouponCode);
+    const couponApplied = Boolean(quote?.coupon?.applied);
+    const quoteReady = Boolean(quote && !quoteError && !quoteLoading);
+    const lineByProduct = new Map((quote?.lines || []).map((line) => [String(line.product), line]));
+    const changedNames = [...new Set(changes.map((change) => change.name).filter(Boolean))];
+    const total = quote?.totalPrice ?? 0;
+    const belowStripeMinimum = Boolean(quote && quote.totalCents < quote.stripeMinimumCents);
+    const canPayWithStripe = quoteReady && !belowStripeMinimum;
+    const itemsKey = items.map((item) => `${item._id}:${item.quantity}`).join('|');
 
-    // Crear Payment Intent cuando se selecciona un método de pago de Stripe
-    useEffect(() => {
-        if (selectedPaymentType && total > 0 && isAuth) {
-            createPaymentIntent(selectedPaymentType);
-        } else {
-            // Limpiar clientSecret si se cambia de método de pago
-            setClientSecret('');
-        }
-    }, [selectedPaymentType, total]);
-
-    const createPaymentIntent = async (paymentMethodType) => {
-        try {
-            const token = localStorage.getItem('token');
-            
-            const response = await axios.post(
-                `${URLDevelopment}/api/stripe/create-payment-intent`,
-                {
-                    amount: Math.round(total * 100), // Convertir a centavos
-                    paymentMethodType: paymentMethodType
-                },
-                {
-                    headers: { 'x-auth-token': token }
-                }
-            );
-            
-            setClientSecret(response.data.clientSecret);
-        } catch (error) {
-            toast.error('Error al inicializar el pago');
-            setClientSecret('');
-        }
+    // Estado más reciente para los callbacks asíncronos del formulario de pago
+    const latestRef = useRef({});
+    latestRef.current = {
+        items,
+        formData,
+        couponCode: appliedCouponCode || undefined,
+        quote,
+        intentAmountCents
     };
+
+    // Avisar del resultado de validar el cupón cuando responde el servidor
+    useEffect(() => {
+        if (quoteLoading) return;
+        const pending = pendingCouponRef.current;
+        if (pending && quote && quote.coupon && quote.coupon.requestedCode === pending) {
+            pendingCouponRef.current = null;
+            setValidatingCoupon(false);
+            if (quote.coupon.applied) {
+                toast.success(quote.coupon.message || 'Cupón aplicado');
+            } else {
+                toast.error(quote.coupon.message || 'Cupón no válido');
+            }
+        } else if (!quote || quoteError) {
+            pendingCouponRef.current = null;
+            setValidatingCoupon(false);
+        }
+    }, [quote, quoteLoading, quoteError]);
+
+    // Crear Payment Intent cuando se selecciona un método de pago de Stripe, con el total del servidor
+    useEffect(() => {
+        if (!selectedPaymentType || !isAuth || !quoteReady || !quote || belowStripeMinimum) {
+            setClientSecret('');
+            setIntentAmountCents(null);
+            return undefined;
+        }
+
+        let active = true;
+        const createPaymentIntent = async () => {
+            setClientSecret('');
+            setIntentAmountCents(null);
+            try {
+                const response = await axios.post(
+                    `${URLDevelopment}/api/stripe/create-payment-intent`,
+                    {
+                        items: items.map((item) => ({ product: item._id, quantity: item.quantity })),
+                        couponCode: couponApplied ? quote.coupon.code : undefined,
+                        paymentMethodType: selectedPaymentType,
+                        expectedTotal: quote.totalPrice
+                    },
+                    {
+                        headers: { 'x-auth-token': localStorage.getItem('token') }
+                    }
+                );
+                if (!active) return;
+                const amountCents = response.data.amount ?? response.data.breakdown?.totalCents ?? null;
+                setClientSecret(response.data.clientSecret);
+                setIntentAmountCents(Number.isInteger(amountCents) ? amountCents : null);
+            } catch (error) {
+                if (!active) return;
+                const data = error.response?.data;
+                toast.error(data?.msg || 'Error al inicializar el pago');
+                setClientSecret('');
+                setIntentAmountCents(null);
+                if (data?.code === 'TOTAL_CHANGED') {
+                    retry();
+                }
+            }
+        };
+
+        createPaymentIntent();
+        return () => {
+            active = false;
+        };
+    }, [
+        selectedPaymentType,
+        isAuth,
+        quoteReady,
+        quote?.totalCents,
+        quote?.discountAmountCents,
+        couponApplied,
+        quote?.coupon?.code,
+        itemsKey,
+        belowStripeMinimum,
+        retry
+    ]);
 
     const handleChange = (e) => {
         setFormData({
@@ -87,45 +147,27 @@ const Checkout = () => {
         });
     };
 
-    const handleValidateCoupon = async () => {
-        if (!couponCode.trim()) {
+    const handleValidateCoupon = () => {
+        const normalized = couponCode.trim().toUpperCase();
+        if (!normalized) {
             toast.error('Ingresa un código de cupón');
             return;
         }
 
         setValidatingCoupon(true);
-
-        try {
-            const token = localStorage.getItem('token');
-            const response = await axios.post(
-                `${URLDevelopment}/api/coupon/validate`,
-                {
-                    code: couponCode,
-                    subtotal: subtotal
-                },
-                {
-                    headers: { 'x-auth-token': token }
-                }
-            );
-
-            if (response.data.success) {
-                setAppliedCoupon(response.data.coupon);
-                setCouponDiscount(response.data.discountAmount);
-                toast.success(response.data.message);
-            }
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Cupón inválido');
-            setAppliedCoupon(null);
-            setCouponDiscount(0);
-        } finally {
-            setValidatingCoupon(false);
+        pendingCouponRef.current = normalized;
+        if (normalized === appliedCouponCode) {
+            retry();
+        } else {
+            setAppliedCouponCode(normalized);
         }
     };
 
     const handleRemoveCoupon = () => {
-        setAppliedCoupon(null);
-        setCouponDiscount(0);
+        setAppliedCouponCode('');
         setCouponCode('');
+        pendingCouponRef.current = null;
+        setValidatingCoupon(false);
         toast.info('Cupón eliminado');
     };
 
@@ -179,6 +221,16 @@ const Checkout = () => {
             return;
         }
 
+        if (!quoteReady || !quote) {
+            toast.error(quoteError || 'No se ha podido calcular el total. Inténtalo de nuevo antes de pagar.');
+            return;
+        }
+
+        if (selectedPaymentType && belowStripeMinimum) {
+            toast.error(`El importe total (${total.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€).`);
+            return;
+        }
+
         // Si el método de pago es tarjeta, no procesar aquí
         // El formulario de Stripe manejará el pago
         if (formData.paymentMethod === 'tarjeta') {
@@ -190,30 +242,87 @@ const Checkout = () => {
         await createOrder();
     };
 
-    const createOrder = async (paymentMethodId = null) => {
+    // Justo antes de confirmar un pago, comprueba contra el servidor que el total no ha cambiado
+    const verifyBeforePayment = async (amountCents) => {
+        const snapshot = latestRef.current || {};
+        const currentItems = Array.isArray(snapshot.items) ? snapshot.items : [];
+
+        if (!Number.isInteger(amountCents) || currentItems.length === 0) {
+            retry();
+            throw new Error('No se ha podido comprobar el importe del pago. Vuelve a intentarlo.');
+        }
+
+        let fresh;
+        try {
+            const payload = {
+                items: currentItems.map((item) => ({ product: item._id, quantity: item.quantity }))
+            };
+            if (snapshot.couponCode) {
+                payload.couponCode = snapshot.couponCode;
+            }
+            const response = await axios.post(`${URLDevelopment}/api/order/quote`, payload);
+            fresh = response.data;
+        } catch (error) {
+            const message = error.response?.data?.msg
+                || 'No se ha podido comprobar el total. Comprueba tu conexión antes de pagar.';
+            retry();
+            throw new Error(message);
+        }
+
+        if (!fresh || fresh.totalCents !== amountCents) {
+            retry();
+            throw new Error('Los precios o las existencias han cambiado. Revisa el resumen antes de pagar.');
+        }
+
+        return true;
+    };
+
+    const createOrder = async (paymentMethodId = null, options = {}) => {
+        const { paymentConfirmed = false, paidAmountCents = null } = options;
+        const snapshot = latestRef.current || {};
+        const currentItems = Array.isArray(snapshot.items) ? snapshot.items : [];
+        const currentFormData = snapshot.formData || formData;
+        const currentQuote = snapshot.quote;
+
+        if (!paymentConfirmed && (!quoteReady || !quote)) {
+            const message = quoteError || 'No se ha podido calcular el total. Inténtalo de nuevo antes de pagar.';
+            toast.error(message);
+            throw new Error(message);
+        }
+
+        if (currentItems.length === 0) {
+            const message = 'El carrito está vacío';
+            toast.error(message);
+            throw new Error(message);
+        }
+
+        const expectedTotalCents = paymentConfirmed
+            ? (Number.isInteger(paidAmountCents) ? paidAmountCents : snapshot.intentAmountCents ?? currentQuote?.totalCents ?? null)
+            : currentQuote?.totalCents ?? null;
+        const expectedTotal = expectedTotalCents !== null ? expectedTotalCents / 100 : undefined;
+
         setLoading(true);
 
         try {
             const orderData = {
-                items: items.map(item => ({
+                items: currentItems.map(item => ({
                     product: item._id,
-                    name: item.name,
-                    quantity: item.quantity,
-                    price: item.price
+                    quantity: item.quantity
                 })),
                 shippingAddress: {
-                    fullName: formData.fullName,
-                    address: formData.address,
-                    city: formData.city,
-                    postalCode: formData.postalCode,
-                    country: formData.country,
-                    phone: formData.phone,
-                    email: formData.email,
-                    notes: formData.notes
+                    fullName: currentFormData.fullName,
+                    address: currentFormData.address,
+                    city: currentFormData.city,
+                    postalCode: currentFormData.postalCode,
+                    country: currentFormData.country,
+                    phone: currentFormData.phone,
+                    email: currentFormData.email,
+                    notes: currentFormData.notes
                 },
-                paymentMethod: formData.paymentMethod,
+                paymentMethod: currentFormData.paymentMethod,
                 stripePaymentMethodId: paymentMethodId, // ID del método de pago de Stripe si aplica
-                couponCode: appliedCoupon?.code // Incluir código de cupón si está aplicado
+                couponCode: snapshot.couponCode,
+                expectedTotal
             };
 
             const config = {
@@ -225,20 +334,6 @@ const Checkout = () => {
 
             const res = await axios.post(`${URLDevelopment}/api/order`, orderData, config);
 
-            // Aplicar cupón si existe (incrementar contador de uso)
-            if (appliedCoupon) {
-                try {
-                    await axios.post(
-                        `${URLDevelopment}/api/coupon/apply/${appliedCoupon.code}`,
-                        {},
-                        config
-                    );
-                } catch (err) {
-                    console.error('Error al aplicar cupón:', err);
-                    // No detener el proceso si falla la aplicación del cupón
-                }
-            }
-
             // Limpiar carrito
             dispatch(clearCart());
 
@@ -247,9 +342,13 @@ const Checkout = () => {
             // Redirigir a página de confirmación
             navigate(`/pedido-confirmado/${res.data._id}`);
         } catch (error) {
-            const errorMsg = error.response?.data?.msg || 'Error al procesar el pedido';
+            const data = error.response?.data;
+            const errorMsg = data?.msg || 'Error al procesar el pedido';
             toast.error(errorMsg);
-            throw error; // Propagar error para que Stripe lo maneje
+            if (data?.code === 'TOTAL_CHANGED') {
+                retry();
+            }
+            throw error instanceof Error ? error : new Error(errorMsg);
         } finally {
             setLoading(false);
         }
@@ -262,11 +361,10 @@ const Checkout = () => {
             throw new Error('Por favor completa todos los campos del formulario');
         }
 
-        try {
-            await createOrder(paymentMethod.id);
-        } catch (error) {
-            throw error;
-        }
+        const paidAmountCents = Number.isInteger(paymentMethod?.amountCents)
+            ? paymentMethod.amountCents
+            : null;
+        await createOrder(paymentMethod?.id, { paymentConfirmed: true, paidAmountCents });
     };
 
     // Redirigir si el carrito está vacío
@@ -528,7 +626,7 @@ const Checkout = () => {
                                 </div>
 
                                 {/* Formulario de Stripe - Solo se muestra si hay clientSecret */}
-                                {selectedPaymentType && clientSecret && (
+                                {selectedPaymentType && quoteReady && canPayWithStripe && clientSecret && intentAmountCents != null && (
                                     <div className='mt-6 p-6 bg-gray-50 rounded-lg'>
                                         <Elements 
                                             stripe={stripePromise} 
@@ -550,8 +648,10 @@ const Checkout = () => {
                                         >
                                             <StripeCheckoutForm
                                                 amount={total}
+                                                amountCents={intentAmountCents}
                                                 paymentMethodType={selectedPaymentType}
                                                 clientSecret={clientSecret}
+                                                onBeforePayment={verifyBeforePayment}
                                                 onSuccess={handleStripeSuccess}
                                                 onError={(error) => {
                                                     console.error('Error en Stripe:', error);
@@ -561,7 +661,20 @@ const Checkout = () => {
                                     </div>
                                 )}
 
-                                {selectedPaymentType && !clientSecret && (
+                                {selectedPaymentType && !quoteReady && (
+                                    <div className='mt-6 p-6 bg-gray-50 rounded-lg text-center text-gray-600' role='status'>
+                                        {quoteError || 'Calculando el total antes de preparar el pago...'}
+                                    </div>
+                                )}
+
+                                {selectedPaymentType && quoteReady && belowStripeMinimum && (
+                                    <div className='mt-6 p-6 bg-yellow-50 border border-yellow-300 rounded-lg text-sm text-yellow-800' role='alert'>
+                                        El importe total ({total.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€).
+                                        Quita el cupón o elige otro método de pago.
+                                    </div>
+                                )}
+
+                                {selectedPaymentType && quoteReady && canPayWithStripe && (!clientSecret || intentAmountCents == null) && (
                                     <div className='mt-6 p-6 bg-gray-50 rounded-lg flex items-center justify-center'>
                                         <span className='material-symbols-outlined animate-spin mr-2'>progress_activity</span>
                                         <span>Preparando método de pago...</span>
@@ -579,7 +692,11 @@ const Checkout = () => {
 
                                 {/* Productos */}
                                 <div className='mb-6 max-h-60 overflow-y-auto'>
-                                    {items.map((item) => (
+                                    {items.map((item) => {
+                                        const line = lineByProduct.get(String(item._id));
+                                        const unitPrice = line ? line.unitPrice : item.price;
+                                        const lineTotal = line ? line.lineTotal : item.price * item.quantity;
+                                        return (
                                         <div key={item._id} className='flex gap-3 mb-4 pb-4 border-b border-gray-200 last:border-0'>
                                             {item.image ? (
                                                 <img
@@ -597,14 +714,15 @@ const Checkout = () => {
                                             <div className='flex-1 min-w-0'>
                                                 <p className='font-semibold text-sm truncate'>{item.name}</p>
                                                 <p className='text-xs text-gray-600 mt-1'>
-                                                    {item.quantity} x {item.price.toFixed(2)}€
+                                                    {item.quantity} x {unitPrice.toFixed(2)}€
                                                 </p>
                                                 <p className='text-sm font-bold text-primary mt-1'>
-                                                    {(item.quantity * item.price).toFixed(2)}€
+                                                    {lineTotal.toFixed(2)}€
                                                 </p>
                                             </div>
                                         </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
 
                                 {/* Cupón de descuento */}
@@ -614,31 +732,45 @@ const Checkout = () => {
                                         ¿Tienes un cupón?
                                     </h3>
                                     
-                                    {!appliedCoupon ? (
-                                        <div className='flex gap-2'>
-                                            <input
-                                                type='text'
-                                                value={couponCode}
-                                                onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                                                placeholder='Código de cupón'
-                                                className='flex-1 px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none text-sm'
-                                            />
-                                            <button
-                                                type='button'
-                                                onClick={handleValidateCoupon}
-                                                disabled={validatingCoupon}
-                                                className='px-4 py-2 bg-primary hover:bg-yellow-600 text-white rounded-lg text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed transition-colors'
-                                            >
-                                                {validatingCoupon ? 'Validando...' : 'Aplicar'}
-                                            </button>
-                                        </div>
+                                    {!couponApplied ? (
+                                        <>
+                                            <div className='flex gap-2'>
+                                                <input
+                                                    type='text'
+                                                    value={couponCode}
+                                                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                                                    placeholder='Código de cupón'
+                                                    className='flex-1 min-w-0 px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none text-sm'
+                                                />
+                                                <button
+                                                    type='button'
+                                                    onClick={handleValidateCoupon}
+                                                    disabled={validatingCoupon || !quoteReady}
+                                                    className='px-4 py-2 bg-primary hover:bg-yellow-600 text-white rounded-lg text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed transition-colors'
+                                                >
+                                                    {validatingCoupon ? 'Validando...' : 'Aplicar'}
+                                                </button>
+                                            </div>
+                                            {appliedCouponCode && quote?.coupon && quote.coupon.requestedCode === appliedCouponCode && !quote.coupon.applied && (
+                                                <div className='mt-2 flex items-start justify-between gap-2 text-xs text-red-700' role='alert'>
+                                                    <span className='break-words'>{quote.coupon.message || 'Cupón no válido'}</span>
+                                                    <button
+                                                        type='button'
+                                                        onClick={handleRemoveCoupon}
+                                                        className='shrink-0 underline font-semibold'
+                                                    >
+                                                        Quitar
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </>
                                     ) : (
                                         <div className='bg-white rounded-lg p-3 border border-green-500'>
                                             <div className='flex items-center justify-between mb-2'>
                                                 <div className='flex items-center gap-2'>
                                                     <span className='material-symbols-outlined text-green-600 text-sm'>check_circle</span>
                                                     <span className='text-sm font-bold text-green-700'>
-                                                        {appliedCoupon.code}
+                                                        {quote.coupon.code}
                                                     </span>
                                                 </div>
                                                 <button
@@ -649,49 +781,83 @@ const Checkout = () => {
                                                     <span className='material-symbols-outlined text-sm'>close</span>
                                                 </button>
                                             </div>
-                                            {appliedCoupon.description && (
-                                                <p className='text-xs text-gray-600'>{appliedCoupon.description}</p>
+                                            {quote.coupon.description && (
+                                                <p className='text-xs text-gray-600'>{quote.coupon.description}</p>
                                             )}
                                         </div>
                                     )}
                                 </div>
 
+                                {changes.length > 0 && (
+                                    <div className='mb-4 p-3 rounded-lg bg-yellow-50 border border-yellow-300 text-sm text-yellow-800 break-words' role='status'>
+                                        Los precios o las existencias han cambiado desde que añadiste los productos. Revisa el resumen actualizado
+                                        {changedNames.length > 0 ? ` (${changedNames.join(', ')})` : ''} antes de pagar.
+                                    </div>
+                                )}
+
+                                {quoteError && (
+                                    <div className='mb-4 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700' role='alert'>
+                                        <p className='mb-2'>{quoteError}</p>
+                                        <button
+                                            type='button'
+                                            onClick={retry}
+                                            className='px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded font-semibold'
+                                        >
+                                            Reintentar
+                                        </button>
+                                    </div>
+                                )}
+
+                                {quoteLoading && !quote && (
+                                    <div className='mb-4 flex items-center gap-2 text-gray-600' role='status'>
+                                        <span className='material-symbols-outlined animate-spin' style={{ fontSize: '20px' }}>progress_activity</span>
+                                        Calculando el total...
+                                    </div>
+                                )}
+
                                 {/* Totales */}
-                                <div className='space-y-3 mb-6'>
-                                    <div className='flex justify-between text-gray-700'>
-                                        <span>Subtotal</span>
-                                        <span className='font-semibold'>{subtotal.toFixed(2)}€</span>
-                                    </div>
-                                    {couponDiscount > 0 && (
-                                        <div className='flex justify-between text-green-600'>
-                                            <span className='flex items-center gap-1'>
-                                                <span className='material-symbols-outlined text-sm'>sell</span>
-                                                Descuento
-                                            </span>
-                                            <span className='font-semibold'>-{couponDiscount.toFixed(2)}€</span>
+                                {quote && (
+                                    <div className='space-y-3 mb-6'>
+                                        <div className='flex justify-between gap-2 text-gray-700'>
+                                            <span>Subtotal</span>
+                                            <span className='font-semibold'>{quote.itemsPrice.toFixed(2)}€</span>
                                         </div>
-                                    )}
-                                    <div className='flex justify-between text-gray-700'>
-                                        <span>IVA (21%)</span>
-                                        <span className='font-semibold'>{tax.toFixed(2)}€</span>
-                                    </div>
-                                    <div className='flex justify-between text-gray-700'>
-                                        <span>Envío</span>
-                                        <span className='font-semibold text-green-600'>GRATIS</span>
-                                    </div>
-                                    <div className='border-t border-gray-200 pt-3'>
-                                        <div className='flex justify-between items-center'>
-                                            <span className='text-xl font-bold text-secondary'>Total</span>
-                                            <span className='text-3xl font-bold text-primary'>{total.toFixed(2)}€</span>
+                                        {quote.discountAmount > 0 && (
+                                            <div className='flex justify-between gap-2 text-green-600'>
+                                                <span className='flex items-center gap-1'>
+                                                    <span className='material-symbols-outlined text-sm'>sell</span>
+                                                    Descuento
+                                                </span>
+                                                <span className='font-semibold'>-{quote.discountAmount.toFixed(2)}€</span>
+                                            </div>
+                                        )}
+                                        <div className='flex justify-between gap-2 text-gray-700'>
+                                            <span>Base imponible</span>
+                                            <span className='font-semibold'>{quote.baseImponible.toFixed(2)}€</span>
+                                        </div>
+                                        <div className='flex justify-between gap-2 text-gray-700'>
+                                            <span>IVA (21% incluido)</span>
+                                            <span className='font-semibold'>{quote.taxPrice.toFixed(2)}€</span>
+                                        </div>
+                                        <div className='flex justify-between gap-2 text-gray-700'>
+                                            <span>Envío</span>
+                                            <span className='font-semibold text-green-600'>GRATIS</span>
+                                        </div>
+                                        <div className='border-t border-gray-200 pt-3'>
+                                            <div className='flex justify-between items-center gap-2'>
+                                                <span className='text-xl font-bold text-secondary'>Total</span>
+                                                <span className='text-2xl sm:text-3xl font-bold text-primary'>{quote.totalPrice.toFixed(2)}€</span>
+                                            </div>
+                                            <p className='text-xs text-gray-500 mt-1'>IVA incluido</p>
                                         </div>
                                     </div>
-                                </div>
+                                )}
 
                                 {/* Botón de confirmar - Solo se muestra si NO es pago con tarjeta (Stripe maneja su propio botón) */}
                                 {formData.paymentMethod !== 'tarjeta' && (
                                     <button
                                         type='submit'
-                                        disabled={loading}
+                                        disabled={loading || quoteLoading || !quoteReady || (Boolean(selectedPaymentType) && belowStripeMinimum)}
                                         className='w-full bg-primary hover:bg-yellow-600 text-white font-bold py-4 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed'
                                     >
                                         {loading ? (

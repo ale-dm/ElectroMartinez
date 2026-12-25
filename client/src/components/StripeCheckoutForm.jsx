@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import { FaCcVisa, FaCcMastercard, FaApplePay, FaGooglePay, FaPaypal } from 'react-icons/fa';
 import { SiRevolut } from 'react-icons/si';
 
-const StripeCheckoutForm = ({ amount, paymentMethodType, onSuccess, onError, clientSecret }) => {
+const StripeCheckoutForm = ({ amount, amountCents, paymentMethodType, onBeforePayment, onSuccess, onError, clientSecret }) => {
     const stripe = useStripe();
     const elements = useElements();
     const [processing, setProcessing] = useState(false);
@@ -45,6 +45,24 @@ const StripeCheckoutForm = ({ amount, paymentMethodType, onSuccess, onError, cli
         try {
             const returnUrl = `${window.location.origin}/pedido-confirmado`;
 
+            if (paymentMethodType === 'google_pay' || paymentMethodType === 'apple_pay') {
+                // Apple Pay y Google Pay requieren el Payment Request Button nativo del navegador
+                // que solo funciona en dispositivos compatibles (Safari para Apple Pay, Chrome para Google Pay)
+                const methodName = paymentMethodNames[paymentMethodType];
+                toast.warning(
+                    `${methodName} solo está disponible en dispositivos compatibles. ` +
+                    `Por favor, usa la opción de Tarjeta para completar tu pago.`,
+                    { autoClose: 5000 }
+                );
+                setProcessing(false);
+                return;
+            }
+
+            // Antes de confirmar cualquier cobro, comprobar que el total sigue siendo el mismo
+            if (onBeforePayment) {
+                await onBeforePayment(amountCents);
+            }
+
             if (paymentMethodType === 'card') {
                 // Para tarjeta, usar CardElement
                 const cardElement = elements?.getElement(CardElement);
@@ -64,7 +82,10 @@ const StripeCheckoutForm = ({ amount, paymentMethodType, onSuccess, onError, cli
                 }
 
                 if (paymentIntent && paymentIntent.status === 'succeeded') {
-                    await onSuccess({ id: paymentIntent.payment_method });
+                    await onSuccess({
+                        id: paymentIntent.payment_method,
+                        amountCents: Number.isInteger(paymentIntent.amount) ? paymentIntent.amount : amountCents
+                    });
                     toast.success('¡Pago procesado con éxito!');
                 }
             } else if (paymentMethodType === 'paypal') {
@@ -91,17 +112,6 @@ const StripeCheckoutForm = ({ amount, paymentMethodType, onSuccess, onError, cli
                 if (error) {
                     throw new Error(error.message);
                 }
-            } else if (paymentMethodType === 'google_pay' || paymentMethodType === 'apple_pay') {
-                // Apple Pay y Google Pay requieren el Payment Request Button nativo del navegador
-                // que solo funciona en dispositivos compatibles (Safari para Apple Pay, Chrome para Google Pay)
-                const methodName = paymentMethodNames[paymentMethodType];
-                toast.warning(
-                    `${methodName} solo está disponible en dispositivos compatibles. ` +
-                    `Por favor, usa la opción de Tarjeta para completar tu pago.`,
-                    { autoClose: 5000 }
-                );
-                setProcessing(false);
-                return;
             }
         } catch (error) {
             toast.error(error.message || 'Error al procesar el pago');

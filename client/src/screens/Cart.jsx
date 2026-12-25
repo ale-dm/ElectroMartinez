@@ -3,15 +3,19 @@ import { useSelector, useDispatch } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import Container from '../components/container/Container';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { selectCartItems, selectCartTotal, removeFromCart, updateQuantity, clearCart } from '../data/reducers/cart';
+import { selectCartItems, removeFromCart, updateQuantity, clearCart } from '../data/reducers/cart';
+import useCartQuote from '../helpers/useCartQuote';
 import { toast } from 'react-toastify';
 
 const Cart = () => {
     const dispatch = useDispatch();
     const navigate = useNavigate();
     const items = useSelector(selectCartItems);
-    const total = useSelector(selectCartTotal);
     const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+    const { quote, loading: quoteLoading, error: quoteError, changes, retry } = useCartQuote(items);
+
+    const lineByProduct = new Map((quote?.lines || []).map((line) => [String(line.product), line]));
+    const changedNames = [...new Set(changes.map((change) => change.name).filter(Boolean))];
 
     const handleRemove = (productId, productName) => {
         dispatch(removeFromCart(productId));
@@ -28,6 +32,10 @@ const Cart = () => {
     };
 
     const handleCheckout = () => {
+        if (!quote || quoteError) {
+            toast.error('No se ha podido calcular el total. Inténtalo de nuevo antes de pagar.');
+            return;
+        }
         navigate('/checkout');
     };
 
@@ -85,7 +93,12 @@ const Cart = () => {
 
                             {/* Items */}
                             <div className='divide-y divide-gray-200'>
-                                {items.map((item) => (
+                                {items.map((item) => {
+                                    const line = lineByProduct.get(String(item._id));
+                                    const unitPrice = line ? line.unitPrice : item.price;
+                                    const lineTotal = line ? line.lineTotal : item.price * item.quantity;
+
+                                    return (
                                     <div key={item._id} className='p-6 hover:bg-gray-50 transition-colors'>
                                         <div className='grid grid-cols-1 md:grid-cols-12 gap-4 items-center'>
                                             {/* Producto */}
@@ -136,7 +149,7 @@ const Cart = () => {
                                             <div className='col-span-1 md:col-span-2 text-left md:text-center'>
                                                 <span className='md:hidden font-semibold text-gray-600 mr-2'>Precio:</span>
                                                 <span className='font-bold text-primary text-lg'>
-                                                    {item.price.toFixed(2)}€
+                                                    {unitPrice.toFixed(2)}€
                                                 </span>
                                             </div>
 
@@ -178,7 +191,7 @@ const Cart = () => {
                                                 <div className='text-left md:text-right'>
                                                     <span className='md:hidden font-semibold text-gray-600 mr-2'>Subtotal:</span>
                                                     <span className='font-bold text-secondary text-xl'>
-                                                        {(item.price * item.quantity).toFixed(2)}€
+                                                        {lineTotal.toFixed(2)}€
                                                     </span>
                                                 </div>
                                                 <button
@@ -193,7 +206,8 @@ const Cart = () => {
                                             </div>
                                         </div>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
 
                             {/* Vaciar carrito */}
@@ -218,30 +232,75 @@ const Cart = () => {
                                 Resumen del Pedido
                             </h2>
 
+                            {/* Aviso si precios o existencias han cambiado */}
+                            {changes.length > 0 && (
+                                <div className='mb-3 p-3 rounded-lg bg-yellow-50 border border-yellow-300 text-sm text-yellow-800 break-words' role='status'>
+                                    Los precios o las existencias de tu carrito han cambiado. El resumen ya muestra los valores actualizados
+                                    {changedNames.length > 0 ? ` (${changedNames.join(', ')})` : ''}.
+                                </div>
+                            )}
+
                             {/* Detalles */}
-                            <div className='space-y-3 mb-6'>
-                                <div className='flex justify-between text-gray-700'>
-                                    <span>Subtotal ({items.length} {items.length === 1 ? 'producto' : 'productos'})</span>
-                                    <span className='font-semibold'>{total.toFixed(2)}€</span>
+                            {quoteError && (
+                                <div className='mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700' role='alert'>
+                                    <p className='mb-2'>{quoteError}</p>
+                                    <button
+                                        type='button'
+                                        onClick={retry}
+                                        className='px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded font-semibold'
+                                    >
+                                        Reintentar
+                                    </button>
                                 </div>
-                                <div className='flex justify-between text-gray-700'>
-                                    <span>Envío</span>
-                                    <span className='font-semibold text-green-600'>GRATIS</span>
+                            )}
+
+                            {quoteLoading && !quote && (
+                                <div className='mb-6 flex items-center gap-2 text-gray-600' role='status'>
+                                    <span className='material-symbols-outlined animate-spin' style={{ fontSize: '20px' }}>progress_activity</span>
+                                    Calculando el total...
                                 </div>
-                                <div className='border-t border-gray-200 pt-3'>
-                                    <div className='flex justify-between items-center'>
-                                        <span className='text-xl font-bold text-secondary'>Total</span>
-                                        <span className='text-3xl font-bold text-primary'>{total.toFixed(2)}€</span>
+                            )}
+
+                            {quote && (
+                                <div className='space-y-3 mb-6'>
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>Subtotal ({items.length} {items.length === 1 ? 'producto' : 'productos'})</span>
+                                        <span className='font-semibold'>{quote.itemsPrice.toFixed(2)}€</span>
                                     </div>
-                                    <p className='text-xs text-gray-500 mt-1'>IVA incluido</p>
+                                    {quote.discountAmount > 0 && (
+                                        <div className='flex justify-between gap-2 text-green-600'>
+                                            <span>Cupón{quote.coupon?.code ? ` (${quote.coupon.code})` : ''}</span>
+                                            <span className='font-semibold'>-{quote.discountAmount.toFixed(2)}€</span>
+                                        </div>
+                                    )}
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>Base imponible</span>
+                                        <span className='font-semibold'>{quote.baseImponible.toFixed(2)}€</span>
+                                    </div>
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>IVA (21% incluido)</span>
+                                        <span className='font-semibold'>{quote.taxPrice.toFixed(2)}€</span>
+                                    </div>
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>Envío</span>
+                                        <span className='font-semibold text-green-600'>GRATIS</span>
+                                    </div>
+                                    <div className='border-t border-gray-200 pt-3'>
+                                        <div className='flex justify-between items-center gap-2'>
+                                            <span className='text-xl font-bold text-secondary'>Total</span>
+                                            <span className='text-3xl font-bold text-primary'>{quote.totalPrice.toFixed(2)}€</span>
+                                        </div>
+                                        <p className='text-xs text-gray-500 mt-1'>IVA incluido</p>
+                                    </div>
                                 </div>
-                            </div>
+                            )}
 
                             {/* Botones */}
                             <div className='space-y-3'>
                                 <button
                                     onClick={handleCheckout}
-                                    className='w-full bg-primary hover:bg-yellow-600 text-white font-bold py-4 px-6 rounded-lg transition-colors flex items-center justify-center gap-2'
+                                    disabled={quoteLoading || !!quoteError || !quote}
+                                    className='w-full bg-primary hover:bg-yellow-600 text-white font-bold py-4 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed'
                                 >
                                     <span className='material-symbols-outlined'>shopping_bag</span>
                                     Proceder al Pago

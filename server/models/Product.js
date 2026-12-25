@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { getProductPricing } = require('../services/pricingService');
 const { ObjectId } = mongoose.Schema;
 
 const productSchema = new mongoose.Schema({
@@ -231,36 +232,9 @@ productSchema.virtual('inStock').get(function() {
 
 // Middleware pre-save para calcular descuentos AUTOMÁTICAMENTE
 productSchema.pre('save', async function() {
-    // Calcular si está en oferta
-    const now = new Date();
-    const hasActiveDiscount = this.discount?.active === true && 
-                              this.discount?.percentage > 0;
-    
-    let isWithinDateRange = true;
-    let hasStarted = true;
-    
-    // Verificar fecha de fin
-    if (this.discount?.endDate) {
-        const endDate = new Date(this.discount.endDate);
-        isWithinDateRange = now <= endDate;
-    }
-    
-    // Verificar fecha de inicio
-    if (this.discount?.startDate) {
-        const startDate = new Date(this.discount.startDate);
-        hasStarted = now >= startDate;
-    }
-    
-    // Establecer isOnSale
-    this.isOnSale = hasActiveDiscount && isWithinDateRange && hasStarted;
-    
-    // Calcular precio final
-    if (this.isOnSale && this.price) {
-        const discountAmount = this.price * (this.discount.percentage / 100);
-        this.finalPrice = this.price - discountAmount;
-    } else {
-        this.finalPrice = this.price;
-    }
+    const pricing = getProductPricing(this);
+    this.isOnSale = pricing.isOnSale;
+    this.finalPrice = pricing.finalPrice;
 });
 
 module.exports = mongoose.model('Product', productSchema);

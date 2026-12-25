@@ -78,7 +78,13 @@ const orderSchema = new mongoose.Schema({
     coupon: {
         code: String,
         discount: Number,
-        type: String // 'percentage' o 'fixed'
+        type: { type: String } // 'percentage' o 'fixed'
+    },
+    // 1 (o ausente) = pedidos antiguos: el IVA se sumaba al subtotal.
+    // 2 = precios con IVA incluido; taxPrice es el IVA desglosado dentro del total.
+    pricingVersion: {
+        type: Number,
+        default: 1
     },
     discountAmount: {
         type: Number,
