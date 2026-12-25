@@ -349,10 +349,13 @@ const OrderConfirmation = () => {
                                         Datos para realizar la transferencia:
                                     </p>
                                     <div className='space-y-1 text-sm text-gray-700'>
-                                        <p><strong>Banco:</strong> Banco Ejemplo</p>
-                                        <p><strong>Titular:</strong> ElectroMartinez S.L.</p>
-                                        <p><strong>IBAN:</strong> ES00 0000 0000 0000 0000 0000</p>
+                                        <p><strong>Banco:</strong> Banco de Ejemplo (DEMO)</p>
+                                        <p><strong>Titular:</strong> ElectroMartinez S.L. (DEMO)</p>
+                                        <p><strong>IBAN:</strong> ES00 0000 0000 0000 0000 0000 (ficticio, no válido)</p>
                                         <p><strong>Concepto:</strong> {order.orderNumber}</p>
+                                        <p className='mt-2 text-xs text-gray-600'>
+                                            Datos de demostración: no son reales y no se debe transferir dinero.
+                                        </p>
                                         <p className='mt-3 text-yellow-700'>
                                             ⚠️ <strong>Importante:</strong> Incluye el número de pedido en el concepto
                                         </p>
@@ -450,10 +453,10 @@ const OrderConfirmation = () => {
                                     ¿Necesitas ayuda?
                                 </p>
                                 <p className='text-sm font-semibold text-secondary'>
-                                    info@electromartinez.com
+                                    info@example.com
                                 </p>
                                 <p className='text-sm font-semibold text-secondary'>
-                                    +34 900 000 000
+                                    644 956 908
                                 </p>
                             </div>
                         </div>

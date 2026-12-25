@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 're
 import { ToastContainer } from 'react-toastify';
 import Navbar from './components/navbar/Navbar';
 import Footer from './components/Footer';
+import DemoBanner from './components/DemoBanner';
 import CartDrawer from './components/CartDrawer';
 import AdminRoute from './components/routes/AdminRoute';
 import Home from './screens/Home';
@@ -56,6 +57,7 @@ const AppRoutes = () => {
         <BrowserRouter>
             <ScrollToTopOnNavigate />
             <div className="flex flex-col min-h-screen">
+                <DemoBanner />
                 <Navbar />
                 <CartDrawer />
                 <ToastContainer />

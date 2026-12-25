@@ -143,8 +143,8 @@ const AboutUs = () => {
                                     <div>
                                         <strong className="text-gray-900">Envío Rápido:</strong>
                                         <p className="text-gray-700">
-                                            Procesamos y enviamos tu pedido en tiempo récord. Envío gratis en 
-                                            compras superiores a $50.
+                                            Procesamos y enviamos tu pedido en tiempo récord. El envío es 
+                                            gratuito en todos los pedidos.
                                         </p>
                                     </div>
                                 </li>
@@ -226,9 +226,9 @@ const AboutUs = () => {
                                 ¿Tienes preguntas o sugerencias? Nos encantaría escucharte.
                             </p>
                             <ul className="space-y-2 text-gray-700">
-                                <li><strong>Email:</strong> info@electromartinez.com</li>
-                                <li><strong>Teléfono:</strong> +123 456 7890</li>
-                                <li><strong>Dirección:</strong> Calle Principal 123, Ciudad, País</li>
+                                <li><strong>Email:</strong> info@example.com</li>
+                                <li><strong>Teléfono:</strong> 644 956 908</li>
+                                <li><strong>Dirección:</strong> Calle Ficticia 000, 00000 Ciudad de Ejemplo (demo)</li>
                                 <li><strong>Horario:</strong> Lunes a Viernes, 9:00 - 18:00</li>
                             </ul>
                         </section>

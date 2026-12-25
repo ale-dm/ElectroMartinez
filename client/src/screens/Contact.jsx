@@ -66,10 +66,10 @@ const Contact = () => {
                                 Llámanos en horario de oficina
                             </p>
                             <a 
-                                href="tel:+34616180340" 
+                                href="tel:+34644956908" 
                                 className="text-primary hover:text-yellow-600 font-medium block text-center"
                             >
-                                616 180 340
+                                644 956 908
                             </a>
                         </div>
 
@@ -84,10 +84,10 @@ const Contact = () => {
                                 Escríbenos, respondemos en 24h
                             </p>
                             <a 
-                                href="mailto:info@electromartinez.com" 
+                                href="mailto:info@example.com" 
                                 className="text-primary hover:text-yellow-600 font-medium block text-center"
                             >
-                                info@electromartinez.com
+                                info@example.com
                             </a>
                         </div>
 
@@ -102,7 +102,7 @@ const Contact = () => {
                                 Chatea con nosotros
                             </p>
                             <a 
-                                href="https://wa.me/616180340" 
+                                href="https://wa.me/34644956908" 
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-primary hover:text-yellow-600 font-medium block text-center"
@@ -206,7 +206,7 @@ const Contact = () => {
                                         <div>
                                             <h3 className="font-semibold text-gray-900 mb-2">Dirección</h3>
                                             <p className="text-gray-700">
-                                                España
+                                                Dirección ficticia de demostración (demo)
                                             </p>
                                         </div>
                                     </div>
@@ -264,7 +264,7 @@ const Contact = () => {
                             <div className="flex items-center justify-center h-full text-gray-500">
                                 <div className="text-center">
                                     <FaMapMarkerAlt className="text-6xl mb-4 mx-auto" />
-                                    <p className="text-lg">Calle Principal 123, Ciudad, País</p>
+                                    <p className="text-lg">Calle Ficticia 000, 00000 Ciudad de Ejemplo (demo)</p>
                                     <p className="text-sm mt-2">Mapa interactivo disponible próximamente</p>
                                 </div>
                             </div>

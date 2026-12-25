@@ -154,9 +154,9 @@ const TermsConditions = () => {
                                 Si tiene alguna pregunta sobre estos Términos y Condiciones, puede contactarnos:
                             </p>
                             <ul className="list-none pl-0 text-gray-700 space-y-2">
-                                <li>• Por correo electrónico: info@electromartinez.com</li>
-                                <li>• Por teléfono: +123 456 7890</li>
-                                <li>• Por correo postal: Calle Principal 123, Ciudad, País</li>
+                                <li>• Por correo electrónico: info@example.com</li>
+                                <li>• Por teléfono: 644 956 908</li>
+                                <li>• Por correo postal: Calle Ficticia 000, 00000 Ciudad de Ejemplo (demo)</li>
                             </ul>
                         </section>
                     </div>

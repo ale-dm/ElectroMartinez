@@ -307,9 +307,9 @@ const CookiePolicy = () => {
                                 Si tiene preguntas sobre nuestra Política de Cookies, contáctenos:
                             </p>
                             <ul className="list-none pl-0 text-gray-700 space-y-2">
-                                <li>• Correo electrónico: privacy@electromartinez.com</li>
-                                <li>• Teléfono: +123 456 7890</li>
-                                <li>• Dirección: Calle Principal 123, Ciudad, País</li>
+                                <li>• Correo electrónico: privacy@example.com</li>
+                                <li>• Teléfono: 644 956 908</li>
+                                <li>• Dirección: Calle Ficticia 000, 00000 Ciudad de Ejemplo (demo)</li>
                             </ul>
                         </section>
                     </div>

@@ -33,8 +33,8 @@ const ShippingPolicy = () => {
                                 <li><strong>Zona 3:</strong> Resto del país</li>
                             </ul>
                             <p className="text-gray-700 mb-4">
-                                Para envíos internacionales, por favor contáctenos en info@electromartinez.com para 
-                                consultar disponibilidad y costos.
+                                Para envíos internacionales, por favor contáctenos en info@example.com para 
+                                consultar disponibilidad.
                             </p>
                         </section>
 
@@ -52,7 +52,7 @@ const ShippingPolicy = () => {
                                 </h3>
                                 <ul className="list-disc pl-6 text-gray-700 space-y-2">
                                     <li><strong>Tiempo de entrega:</strong> 5-7 días laborables</li>
-                                    <li><strong>Costo:</strong> $5.99 (Gratis en compras superiores a $50)</li>
+                                    <li><strong>Costo:</strong> Gratis</li>
                                     <li><strong>Seguimiento:</strong> Incluido</li>
                                 </ul>
                             </div>
@@ -63,7 +63,7 @@ const ShippingPolicy = () => {
                                 </h3>
                                 <ul className="list-disc pl-6 text-gray-700 space-y-2">
                                     <li><strong>Tiempo de entrega:</strong> 2-3 días laborables</li>
-                                    <li><strong>Costo:</strong> $12.99</li>
+                                    <li><strong>Costo:</strong> Gratis</li>
                                     <li><strong>Seguimiento:</strong> Incluido con actualizaciones en tiempo real</li>
                                 </ul>
                             </div>
@@ -74,7 +74,7 @@ const ShippingPolicy = () => {
                                 </h3>
                                 <ul className="list-disc pl-6 text-gray-700 space-y-2">
                                     <li><strong>Tiempo de entrega:</strong> 24 horas (solo Zona 1)</li>
-                                    <li><strong>Costo:</strong> $19.99</li>
+                                    <li><strong>Costo:</strong> Gratis</li>
                                     <li><strong>Disponibilidad:</strong> Pedidos realizados antes de las 14:00</li>
                                     <li><strong>Seguimiento:</strong> Premium con notificaciones SMS</li>
                                 </ul>
@@ -86,20 +86,15 @@ const ShippingPolicy = () => {
                                 3. Costos de Envío
                             </h2>
                             <p className="text-gray-700 mb-4">
-                                Los costos de envío se calculan según:
+                                El envío es gratuito en todos los pedidos: el pago no cobra gastos de envío, 
+                                sin mínimo ni umbral de compra.
                             </p>
-                            <ul className="list-disc pl-6 text-gray-700 mb-4 space-y-2">
-                                <li>Método de envío seleccionado</li>
-                                <li>Peso y dimensiones del paquete</li>
-                                <li>Ubicación de entrega (zona)</li>
-                                <li>Valor total del pedido</li>
-                            </ul>
                             <div className="bg-yellow-50 border-l-4 border-primary p-4 mb-4">
                                 <p className="text-secondary font-semibold">
-                                    ¡ENVÍO GRATIS en compras superiores a $50!
+                                    Envío gratuito en todos los pedidos
                                 </p>
                                 <p className="text-gray-700 text-sm mt-1">
-                                    Aplica para envío estándar en todo el país
+                                    El pago aplica 0 € de gastos de envío.
                                 </p>
                             </div>
                         </section>
@@ -173,10 +168,10 @@ const ShippingPolicy = () => {
                             </p>
                             <ul className="list-disc pl-6 text-gray-700 mb-4 space-y-2">
                                 <li>Se coordinará un horario de entrega específico</li>
-                                <li>Pueden aplicar costos de envío adicionales</li>
+                                <li>El envío es gratuito también para productos voluminosos</li>
                                 <li>El tiempo de entrega puede extenderse 1-2 días adicionales</li>
                                 <li>Se requiere que alguien esté presente para recibir el producto</li>
-                                <li>Servicio de instalación disponible (costo adicional)</li>
+                                <li>Servicio de instalación disponible (consultar condiciones)</li>
                             </ul>
                         </section>
 
@@ -210,7 +205,7 @@ const ShippingPolicy = () => {
                                 Si el paquete es devuelto por dirección incorrecta:
                             </p>
                             <ul className="list-disc pl-6 text-gray-700 mb-4 space-y-2">
-                                <li>Se cobrará un cargo de reenvío</li>
+                                <li>Te contactaremos para coordinar el reenvío</li>
                                 <li>El tiempo de entrega se reiniciará</li>
                                 <li>Deberá confirmar la dirección correcta antes del reenvío</li>
                             </ul>
@@ -242,8 +237,8 @@ const ShippingPolicy = () => {
                                 Para consultas sobre envíos:
                             </p>
                             <ul className="list-none pl-0 text-gray-700 space-y-2">
-                                <li>• Correo electrónico: envios@electromartinez.com</li>
-                                <li>• Teléfono: +123 456 7890</li>
+                                <li>• Correo electrónico: envios@example.com</li>
+                                <li>• Teléfono: 644 956 908</li>
                                 <li>• Horario: Lunes a Viernes, 9:00 - 18:00</li>
                             </ul>
                         </section>
