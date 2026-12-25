@@ -224,7 +224,7 @@ const generateInvoice = (order) => {
                 'stripe': 'Pago con tarjeta',
                 'revolut_pay': 'Revolut Pay',
                 'transferencia': 'Transferencia bancaria',
-                'contrareembolso': 'Contrarembolso'
+                'contrareembolso': 'Contra reembolso'
             };
 
             doc.fontSize(10)
