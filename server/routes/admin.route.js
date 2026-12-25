@@ -8,6 +8,22 @@ const auth = require('../middleware/auth');
 const adminAuth = require('../middleware/adminAuth');
 const { applyProductPricing } = require('../services/pricingService');
 
+// Ingresos y ventas: excluye cancelados y, en el flujo nuevo de Stripe Checkout,
+// solo cuenta pedidos pagados. Los pedidos antiguos sin paymentFlow se cuentan como antes.
+const salesMatch = (extra = {}) => ({
+    orderStatus: { $ne: 'cancelado' },
+    $or: [
+        {
+            $and: [
+                { paymentFlow: { $ne: 'stripe_checkout' } },
+                { stripeCheckoutSessionId: { $exists: false } }
+            ]
+        },
+        { paymentStatus: 'pagado' }
+    ],
+    ...extra
+});
+
 // @route   GET api/admin/stats
 // @desc    Get admin dashboard statistics
 // @access  Private Admin
@@ -138,10 +154,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
         // Ventas por día
         const salesByDay = await Order.aggregate([
             {
-                $match: {
-                    createdAt: { $gte: startDate },
-                    orderStatus: { $ne: 'cancelado' }
-                }
+                $match: salesMatch({ createdAt: { $gte: startDate } })
             },
             {
                 $group: {
@@ -158,10 +171,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
         // Top 5 productos más vendidos
         const topProducts = await Order.aggregate([
             {
-                $match: {
-                    createdAt: { $gte: startDate },
-                    orderStatus: { $ne: 'cancelado' }
-                }
+                $match: salesMatch({ createdAt: { $gte: startDate } })
             },
             { $unwind: "$items" },
             {
@@ -179,10 +189,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
         // Ventas por categoría
         const salesByCategory = await Order.aggregate([
             {
-                $match: {
-                    createdAt: { $gte: startDate },
-                    orderStatus: { $ne: 'cancelado' }
-                }
+                $match: salesMatch({ createdAt: { $gte: startDate } })
             },
             { $unwind: "$items" },
             {
@@ -216,10 +223,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
         // Resumen del período
         const summary = await Order.aggregate([
             {
-                $match: {
-                    createdAt: { $gte: startDate },
-                    orderStatus: { $ne: 'cancelado' }
-                }
+                $match: salesMatch({ createdAt: { $gte: startDate } })
             },
             {
                 $group: {
@@ -238,10 +242,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
 
         const currentMonthSales = await Order.aggregate([
             {
-                $match: {
-                    createdAt: { $gte: currentMonthStart },
-                    orderStatus: { $ne: 'cancelado' }
-                }
+                $match: salesMatch({ createdAt: { $gte: currentMonthStart } })
             },
             {
                 $group: {
@@ -254,10 +255,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
 
         const lastMonthSales = await Order.aggregate([
             {
-                $match: {
-                    createdAt: { $gte: lastMonthStart, $lte: lastMonthEnd },
-                    orderStatus: { $ne: 'cancelado' }
-                }
+                $match: salesMatch({ createdAt: { $gte: lastMonthStart, $lte: lastMonthEnd } })
             },
             {
                 $group: {

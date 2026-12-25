@@ -1,0 +1,132 @@
+const mongoose = require('mongoose');
+const Order = require('../models/Order');
+const { fulfillPaidOrder } = require('./orderFulfillmentService');
+
+const PAID_EVENTS = new Set([
+    'checkout.session.completed',
+    'checkout.session.async_payment_succeeded'
+]);
+
+const FAILED_EVENTS = new Set([
+    'checkout.session.expired',
+    'checkout.session.async_payment_failed'
+]);
+
+const markCheckoutOrderNotPaid = async (sessionId, eventType) => {
+    const order = await Order.findOne({ stripeCheckoutSessionId: sessionId });
+    if (!order) {
+        console.error(`Aviso de Stripe ${eventType}: pedido inexistente para la sesión ${sessionId}`);
+        return;
+    }
+
+    if (order.paymentStatus === 'pendiente') {
+        await Order.updateOne(
+            { _id: order._id, paymentStatus: 'pendiente' },
+            { $set: { paymentStatus: 'rechazado' } }
+        );
+    }
+};
+
+const processStripeEvent = async (event) => {
+    if (!event || typeof event !== 'object' || !event.type || !event.data || !event.data.object) {
+        console.error('Aviso de Stripe sin formato válido');
+        return { handled: false, reason: 'invalid_event' };
+    }
+
+    const session = event.data.object;
+    const sessionId = typeof session.id === 'string' ? session.id : '';
+
+    if (!sessionId) {
+        console.error(`Aviso de Stripe ${event.type} sin identificador de sesión`);
+        return { handled: false, reason: 'missing_session_id' };
+    }
+
+    if (FAILED_EVENTS.has(event.type)) {
+        await markCheckoutOrderNotPaid(sessionId, event.type);
+        return { handled: true, paid: false, reason: event.type };
+    }
+
+    if (!PAID_EVENTS.has(event.type)) {
+        return { handled: false, reason: 'unhandled_event' };
+    }
+
+    // En pagos diferidos, checkout.session.completed puede llegar con payment_status 'unpaid'.
+    if (session.payment_status !== 'paid') {
+        console.warn(`Aviso de Stripe ${event.type} sin pago confirmado para la sesión ${sessionId}`);
+        return { handled: true, paid: false, reason: 'not_paid' };
+    }
+
+    let order = await Order.findOne({ stripeCheckoutSessionId: sessionId });
+
+    if (!order) {
+        const metadataOrderId = session.metadata && typeof session.metadata.orderId === 'string'
+            ? session.metadata.orderId
+            : (typeof session.client_reference_id === 'string' ? session.client_reference_id : '');
+        if (metadataOrderId && mongoose.Types.ObjectId.isValid(metadataOrderId)) {
+            order = await Order.findOneAndUpdate(
+                {
+                    _id: metadataOrderId,
+                    paymentFlow: 'stripe_checkout',
+                    $or: [
+                        { stripeCheckoutSessionId: { $exists: false } },
+                        { stripeCheckoutSessionId: null }
+                    ]
+                },
+                { $set: { stripeCheckoutSessionId: sessionId } },
+                { new: true }
+            );
+        }
+    }
+
+    if (!order || order.paymentFlow !== 'stripe_checkout' || order.stripeCheckoutSessionId !== sessionId) {
+        console.error(`Aviso de Stripe ${event.type}: pedido inexistente para la sesión ${sessionId}`);
+        return { handled: true, paid: false, reason: 'order_not_found' };
+    }
+
+    const expectedCents = Math.round(Number(order.totalPrice) * 100);
+    const receivedCents = Number(session.amount_total);
+    const currency = typeof session.currency === 'string' ? session.currency.toLowerCase() : '';
+
+    if (!Number.isFinite(receivedCents) || receivedCents !== expectedCents || currency !== 'eur') {
+        console.error(
+            `Aviso de Stripe ${event.type}: el importe no coincide para el pedido ${order._id} ` +
+            `(esperado ${expectedCents}, recibido ${Number.isFinite(receivedCents) ? receivedCents : 'desconocido'}, moneda ${currency || 'desconocida'})`
+        );
+        return { handled: true, paid: false, reason: 'amount_mismatch' };
+    }
+
+    const paymentIntentId = typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : (session.payment_intent && typeof session.payment_intent.id === 'string'
+            ? session.payment_intent.id
+            : null);
+
+    const paymentUpdate = {
+        paymentStatus: 'pagado',
+        paidAt: new Date()
+    };
+    if (paymentIntentId) paymentUpdate.stripePaymentIntentId = paymentIntentId;
+
+    await Order.findOneAndUpdate(
+        {
+            _id: order._id,
+            stripeCheckoutSessionId: sessionId,
+            paymentStatus: { $ne: 'pagado' }
+        },
+        { $set: paymentUpdate },
+        { new: true }
+    );
+
+    const paidOrder = await Order.findById(order._id);
+    if (!paidOrder || paidOrder.paymentStatus !== 'pagado') {
+        return { handled: true, paid: false, reason: 'not_paid' };
+    }
+
+    await fulfillPaidOrder(paidOrder._id);
+
+    return { handled: true, paid: true, orderId: paidOrder._id.toString() };
+};
+
+module.exports = {
+    processStripeEvent
+};

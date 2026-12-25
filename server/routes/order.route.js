@@ -15,7 +15,7 @@ const {
     matchesExpectedTotal,
     resolveCartQuote
 } = require('../services/pricingService');
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+const stripeService = require('../services/stripeService');
 
 // @route   POST /api/order/quote
 // @desc    Calcular el desglose de precios, descuentos, IVA y total desde la base de datos
@@ -62,6 +62,7 @@ router.post('/create-payment-intent', auth, async (req, res) => {
         }
 
         // Crear payment intent en Stripe con el importe calculado por el servidor
+        const stripe = stripeService.getStripeClient();
         const paymentIntent = await stripe.paymentIntents.create({
             amount: breakdown.totalCents,
             currency: 'eur',
@@ -87,7 +88,14 @@ router.post('/create-payment-intent', auth, async (req, res) => {
                 msg: error.message
             });
         }
-        console.error('Error al crear payment intent:', error);
+        if (error instanceof stripeService.StripeConfigError) {
+            console.error('Stripe no disponible:', error.code);
+            return res.status(503).json({
+                code: error.code,
+                msg: error.message
+            });
+        }
+        console.error('Error al crear payment intent:', error && error.type ? error.type : 'stripe_error');
         res.status(500).json({ msg: 'Error al procesar el pago' });
     }
 });
@@ -253,9 +261,10 @@ router.get('/:id/invoice', auth, async (req, res) => {
         // Generar PDF
         const pdfBuffer = await generateInvoice(order);
 
+        const fileName = order.invoiceNumber || order.orderNumber;
         res.set({
             'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename=factura-${order.orderNumber}.pdf`,
+            'Content-Disposition': `attachment; filename=factura-${fileName}.pdf`,
             'Content-Length': pdfBuffer.length
         });
 
@@ -288,8 +297,9 @@ router.post('/:id/send-invoice', auth, async (req, res) => {
 
         // Enviar email con adjunto
         const emailTemplate = invoiceEmail(order.user.name, order.user.email, order.orderNumber);
+        const fileName = order.invoiceNumber || order.orderNumber;
         const result = await sendEmailWithAttachment(emailTemplate, {
-            filename: `factura-${order.orderNumber}.pdf`,
+            filename: `factura-${fileName}.pdf`,
             content: pdfBuffer
         });
 

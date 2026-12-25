@@ -22,10 +22,6 @@ app.use(helmet());
 // Compresión gzip/brotli para respuestas
 app.use(compression());
 
-// Middleware para parsear JSON con límite de tamaño
-app.use(bodyParser.json({ limit: '10mb' }));
-app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
-
 // Logging
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
@@ -52,6 +48,14 @@ const { generalLimiter, publicLimiter } = require('./middleware/security');
 
 // Aplicar rate limiting general
 app.use('/api/', generalLimiter);
+
+// Webhook de Stripe: necesita el cuerpo sin procesar, se monta antes del bodyParser.
+// El resto de middleware (helmet, compression, morgan, cors y limitador) no toca el cuerpo.
+app.use('/api/stripe/webhook', require('./routes/stripeWebhook.route'));
+
+// Middleware para parsear JSON con límite de tamaño
+app.use(bodyParser.json({ limit: '10mb' }));
+app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
 
 // Health check
 app.get('/', (req, res) => {
