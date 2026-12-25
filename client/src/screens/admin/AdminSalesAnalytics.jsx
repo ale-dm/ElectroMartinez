@@ -58,7 +58,7 @@ const AdminSalesAnalytics = () => {
 
   if (loading) {
     return (
-      <div className='flex min-h-screen bg-background'>
+      <div className='flex flex-col md:flex-row min-h-screen bg-background'>
         <AdminSidebar />
         <main className='flex-1 p-8'>
           <div className='text-center py-20'>
@@ -97,7 +97,7 @@ const AdminSalesAnalytics = () => {
     : 0;
 
   return (
-    <div className='flex min-h-screen bg-background'>
+    <div className='flex flex-col md:flex-row min-h-screen bg-background'>
       <AdminSidebar />
 
       <main className='flex-1 p-8'>

@@ -483,10 +483,10 @@ const AdminProductForm = () => {
     };
 
     return (
-        <div className='flex min-h-screen bg-background'>
+        <div className='flex flex-col md:flex-row min-h-screen bg-background'>
             <AdminSidebar />
             
-            <main className='flex-1 p-8'>
+            <main className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                 <Breadcrumbs items={[
                     { label: 'Dashboard', href: '/dashboard/admin' },
                     { label: 'Productos', href: '/dashboard/admin/products' },
@@ -496,7 +496,7 @@ const AdminProductForm = () => {
                 <div className='max-w-7xl mx-auto'>
                     {/* Header */}
                     <div className='mb-8'>
-                        <h1 className='text-3xl font-bold text-secondary mb-2'>
+                        <h1 className='text-2xl sm:text-3xl font-bold text-secondary mb-2'>
                             {isEditMode ? 'Editar Producto' : 'Nuevo Producto'}
                         </h1>
                         <p className='text-gray-600'>
@@ -505,7 +505,7 @@ const AdminProductForm = () => {
                     </div>
 
                     {/* Form */}
-                    <form onSubmit={handleSubmit} className='bg-white rounded-lg shadow-lg p-8'>
+                    <form onSubmit={handleSubmit} className='bg-white rounded-lg shadow-lg p-4 sm:p-6 md:p-8'>
                         <Tabs tabs={[
                             { label: 'Información Básica', icon: 'info' },
                             { label: 'Precios y Stock', icon: 'euro' },
@@ -703,8 +703,8 @@ const AdminProductForm = () => {
     </div>
 
     {/* Descuento */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
-        <div className='flex items-center justify-between mb-4'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
+        <div className='flex flex-wrap items-center justify-between gap-2 mb-4'>
             <h3 className='text-lg font-bold text-secondary flex items-center gap-2'>
                 <span className='material-symbols-outlined text-red-600'>sell</span>
                 Descuento / Oferta
@@ -753,20 +753,20 @@ const AdminProductForm = () => {
                         <label className='block text-sm font-medium text-gray-700 mb-2'>
                             Fecha y Hora de Inicio (opcional)
                         </label>
-                        <div className='flex gap-2'>
+                        <div className='flex flex-col sm:flex-row gap-2'>
                             <input
                                 type='date'
                                 name='discountStartDate'
                                 value={formData.discountStartDate}
                                 onChange={handleChange}
-                                className='flex-1 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                className='flex-1 min-w-0 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                             />
                             <input
                                 type='time'
                                 name='discountStartTime'
                                 value={formData.discountStartTime}
                                 onChange={handleChange}
-                                className='w-32 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                className='w-full sm:w-32 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                             />
                         </div>
                     </div>
@@ -774,20 +774,20 @@ const AdminProductForm = () => {
                         <label className='block text-sm font-medium text-gray-700 mb-2'>
                             Fecha y Hora de Fin (opcional)
                         </label>
-                        <div className='flex gap-2'>
+                        <div className='flex flex-col sm:flex-row gap-2'>
                             <input
                                 type='date'
                                 name='discountEndDate'
                                 value={formData.discountEndDate}
                                 onChange={handleChange}
-                                className='flex-1 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                className='flex-1 min-w-0 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                             />
                             <input
                                 type='time'
                                 name='discountEndTime'
                                 value={formData.discountEndTime}
                                 onChange={handleChange}
-                                className='w-32 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                className='w-full sm:w-32 px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                             />
                         </div>
                     </div>
@@ -840,7 +840,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Stock */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Inventario</h3>
         
         <div className='grid grid-cols-1 md:grid-cols-3 gap-4'>
@@ -952,7 +952,7 @@ const AdminProductForm = () => {
 {/* TAB 3: ESPECIFICACIONES */}
 <div className='space-y-6'>
     {/* Especificaciones Técnicas */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Especificaciones Técnicas</h3>
         
         <div className='grid grid-cols-1 md:grid-cols-3 gap-3 mb-3'>
@@ -976,7 +976,7 @@ const AdminProductForm = () => {
                     placeholder='Unidad (ej: W)'
                     value={newSpec.unit}
                     onChange={(e) => setNewSpec({...newSpec, unit: e.target.value})}
-                    className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                    className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                 />
                 <button
                     type='button'
@@ -1009,7 +1009,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Características Destacadas */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Características Destacadas</h3>
         
         <div className='flex gap-2 mb-3'>
@@ -1019,7 +1019,7 @@ const AdminProductForm = () => {
                 value={newHighlight}
                 onChange={(e) => setNewHighlight(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addHighlight())}
-                className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
             />
             <button
                 type='button'
@@ -1052,7 +1052,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Contenido del Paquete */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Contenido del Paquete</h3>
         
         <div className='flex gap-2 mb-3'>
@@ -1062,7 +1062,7 @@ const AdminProductForm = () => {
                 value={newPackageItem}
                 onChange={(e) => setNewPackageItem(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addPackageItem())}
-                className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
             />
             <button
                 type='button'
@@ -1092,7 +1092,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Variantes: Colores */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Colores Disponibles</h3>
         
         <div className='flex gap-2 mb-3'>
@@ -1101,7 +1101,7 @@ const AdminProductForm = () => {
                 placeholder='Nombre del color'
                 value={newColor.name}
                 onChange={(e) => setNewColor({...newColor, name: e.target.value})}
-                className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
             />
             <input
                 type='color'
@@ -1141,7 +1141,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Variantes: Tallas/Capacidades */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Tallas / Capacidades</h3>
         <p className='text-sm text-gray-600 mb-3'>Ej: 64GB, 128GB, 256GB o S, M, L, XL</p>
         
@@ -1152,7 +1152,7 @@ const AdminProductForm = () => {
                 value={newSize}
                 onChange={(e) => setNewSize(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addSize())}
-                className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
             />
             <button
                 type='button'
@@ -1265,7 +1265,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Dimensiones y Peso */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Dimensiones y Peso</h3>
         
         <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
@@ -1336,7 +1336,7 @@ const AdminProductForm = () => {
     </div>
 
     {/* Conectividad */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Conectividad</h3>
         
         <div className='flex gap-2 mb-3'>
@@ -1346,7 +1346,7 @@ const AdminProductForm = () => {
                 value={newConnectivity}
                 onChange={(e) => setNewConnectivity(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addConnectivity())}
-                className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
             />
             <button
                 type='button'
@@ -1379,7 +1379,7 @@ const AdminProductForm = () => {
 {/* TAB 4: IMÁGENES Y ARCHIVOS */}
 <div className='space-y-6'>
     {/* Imágenes del Producto */}
-    <div className='border-2 border-gray-200 rounded-lg p-6'>
+    <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Imágenes del Producto</h3>
 
         <PhotoDropzone
@@ -1603,7 +1603,7 @@ const AdminProductForm = () => {
         </div>
 
         {/* Palabras Clave */}
-        <div className='border-2 border-gray-200 rounded-lg p-6'>
+        <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
             <h3 className='text-lg font-bold text-secondary mb-4'>Palabras Clave (SEO)</h3>
             
             <div className='flex gap-2 mb-3'>
@@ -1613,7 +1613,7 @@ const AdminProductForm = () => {
                     value={newKeyword}
                     onChange={(e) => setNewKeyword(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addKeyword())}
-                    className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                    className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                 />
                 <button
                     type='button'
@@ -1643,7 +1643,7 @@ const AdminProductForm = () => {
         </div>
 
         {/* Tags */}
-        <div className='border-2 border-gray-200 rounded-lg p-6'>
+        <div className='border-2 border-gray-200 rounded-lg p-4 sm:p-6'>
             <h3 className='text-lg font-bold text-secondary mb-4'>Tags / Etiquetas</h3>
             <p className='text-sm text-gray-600 mb-3'>Para búsqueda y filtros (ej: #smart #wifi #4k)</p>
             
@@ -1654,7 +1654,7 @@ const AdminProductForm = () => {
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addTag())}
-                    className='flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                    className='flex-1 min-w-0 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                 />
                 <button
                     type='button'
@@ -1687,7 +1687,7 @@ const AdminProductForm = () => {
                         </Tabs>
 
                         {/* Botones de acción */}
-                        <div className='flex gap-4 mt-8 pt-6 border-t border-gray-200'>
+                        <div className='flex flex-col sm:flex-row gap-3 sm:gap-4 mt-8 pt-6 border-t border-gray-200'>
                             <button
                                 type='button'
                                 onClick={() => navigate('/dashboard/admin/products')}

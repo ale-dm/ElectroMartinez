@@ -244,13 +244,14 @@ const AdminOrders = () => {
                     <button
                         type='button'
                         onClick={() => navigate(`/dashboard/admin/pedidos/${order?._id}`)}
-                        className='text-primary hover:text-yellow-600 font-semibold text-sm flex items-center gap-1 min-h-[44px]'
+                        className='text-primary hover:text-yellow-600 font-semibold text-sm flex items-center justify-center gap-1 min-h-[44px] min-w-[44px]'
                         aria-label={`Ver detalle del pedido ${order?.orderNumber || ''}`}
+                        title='Ver detalle'
                     >
                         <span className='material-symbols-outlined' style={{ fontSize: '18px' }}>
                             visibility
                         </span>
-                        Ver Detalle
+                        <span className='hidden sm:inline'>Ver Detalle</span>
                     </button>
                 );
             }

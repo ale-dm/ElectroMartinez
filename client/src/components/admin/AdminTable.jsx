@@ -175,8 +175,10 @@ const AdminTable = ({
     const columnClass = (column, extra = '') => {
         const isActions = column.columnDef.meta?.isActions;
         return [
-            'px-4 sm:px-6 py-3 text-left text-sm font-medium uppercase tracking-wider',
-            isActions ? 'sticky right-0 bg-secondary z-10 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.25)]' : '',
+            'py-3 text-left font-medium uppercase',
+            isActions
+                ? 'px-2 sm:px-6 text-xs sm:text-sm tracking-normal sm:tracking-wider sticky right-0 bg-secondary z-10 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.25)]'
+                : 'px-4 sm:px-6 text-sm tracking-wider',
             extra
         ].filter(Boolean).join(' ');
     };
@@ -184,8 +186,10 @@ const AdminTable = ({
     const cellClass = (cell, extra = '') => {
         const isActions = cell.column.columnDef.meta?.isActions;
         return [
-            'px-4 sm:px-6 py-4',
-            isActions ? 'sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]' : '',
+            'py-4',
+            isActions
+                ? 'px-2 sm:px-6 sticky right-0 bg-white group-hover:bg-gray-50 z-10 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]'
+                : 'px-4 sm:px-6',
             extra
         ].filter(Boolean).join(' ');
     };
@@ -238,6 +242,7 @@ const AdminTable = ({
                                 {headerGroup.headers.map((header) => {
                                     const sorted = header.column.getIsSorted();
                                     const canSort = header.column.getCanSort();
+                                    const isActions = header.column.columnDef.meta?.isActions;
                                     const label = typeof header.column.columnDef.header === 'string'
                                         ? header.column.columnDef.header
                                         : header.column.id;
@@ -252,7 +257,7 @@ const AdminTable = ({
                                                 <button
                                                     type='button'
                                                     onClick={header.column.getToggleSortingHandler()}
-                                                    className='w-full flex items-center gap-1 text-left uppercase tracking-wider hover:text-primary transition-colors'
+                                                    className='w-auto sm:w-full flex items-center gap-1 text-left uppercase tracking-wider hover:text-primary transition-colors'
                                                     title={`Ordenar por ${label}`}
                                                 >
                                                     <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
@@ -268,6 +273,14 @@ const AdminTable = ({
                                                                 : 'unfold_more'}
                                                     </span>
                                                 </button>
+                                            ) : isActions ? (
+                                                <>
+                                                    <span className='material-symbols-outlined sm:hidden' style={{ fontSize: '18px' }} aria-hidden='true'>
+                                                        more_horiz
+                                                    </span>
+                                                    <span className='hidden sm:inline'>{label}</span>
+                                                    <span className='sr-only sm:hidden'>{label}</span>
+                                                </>
                                             ) : (
                                                 flexRender(header.column.columnDef.header, header.getContext())
                                             )}

@@ -242,7 +242,7 @@ const SearchBar = () => {
         )}
 
         {showQueryPanel && (
-          <div className='absolute z-50 w-full mt-2 bg-white rounded-lg shadow-2xl border border-gray-200 overflow-hidden'>
+          <div className='absolute z-50 w-[max(100%,min(26rem,calc(100vw-4rem)))] mt-2 bg-white rounded-lg shadow-2xl border border-gray-200 overflow-hidden'>
             {status === 'loading' && (
               <div className='p-4 text-center text-gray-600' role='status' aria-live='polite'>
                 <span className='material-symbols-outlined animate-spin text-primary block mx-auto' style={{ fontSize: '30px' }} aria-hidden='true'>
@@ -265,55 +265,57 @@ const SearchBar = () => {
             )}
 
             {status === 'success' && results.length > 0 && (
-              <Command.List className='max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain' label='Resultados de búsqueda'>
-                <div className='px-3 pt-3 pb-1 text-xs font-bold text-gray-500 uppercase'>
-                  Productos
+              <Command.List label='Resultados de búsqueda'>
+                <div className='max-h-[min(21rem,calc(100dvh-12rem))] overflow-y-auto overscroll-contain'>
+                  <div className='px-3 pt-3 pb-1 text-xs font-bold text-gray-500 uppercase'>
+                    Productos
+                  </div>
+                  {results.map((product) => {
+                    const firstImage = product.images && product.images.length > 0 ? product.images[0].url : null;
+                    const displayPrice = product.isOnSale && product.finalPrice != null ? product.finalPrice : product.price;
+                    const hasDiscount = product.isOnSale && product.discount?.percentage > 0;
+                    return (
+                      <Command.Item
+                        key={product._id}
+                        value={String(product._id)}
+                        onSelect={() => handleProductClick(product)}
+                        className='flex items-center gap-3 w-full px-3 py-2 cursor-pointer hover:bg-gray-100 data-[selected=true]:bg-gray-100'
+                      >
+                        {firstImage ? (
+                          <img
+                            src={firstImage}
+                            alt=''
+                            loading='lazy'
+                            className='w-10 h-10 shrink-0 object-contain bg-white rounded'
+                          />
+                        ) : (
+                          <div className='w-10 h-10 shrink-0 bg-white rounded flex items-center justify-center' aria-hidden='true'>
+                            <span className='material-symbols-outlined text-gray-400' style={{ fontSize: '24px' }}>
+                              inventory_2
+                            </span>
+                          </div>
+                        )}
+                        <div className='flex-1 min-w-0'>
+                          <p className='text-sm text-secondary font-medium line-clamp-2 break-words'>{product.name}</p>
+                          <div className='flex items-center gap-2 flex-wrap'>
+                            {hasDiscount ? (
+                              <>
+                                <span className='text-xs text-gray-400 line-through'>{formatPrice(product.price)}</span>
+                                <span className='text-sm font-bold text-red-600'>{formatPrice(displayPrice)}</span>
+                              </>
+                            ) : (
+                              <span className='text-sm font-bold text-primary'>{formatPrice(displayPrice)}</span>
+                            )}
+                          </div>
+                        </div>
+                      </Command.Item>
+                    );
+                  })}
                 </div>
-                {results.map((product) => {
-                  const firstImage = product.images && product.images.length > 0 ? product.images[0].url : null;
-                  const displayPrice = product.isOnSale && product.finalPrice != null ? product.finalPrice : product.price;
-                  const hasDiscount = product.isOnSale && product.discount?.percentage > 0;
-                  return (
-                    <Command.Item
-                      key={product._id}
-                      value={String(product._id)}
-                      onSelect={() => handleProductClick(product)}
-                      className='flex items-center gap-3 w-full px-3 py-2 cursor-pointer hover:bg-gray-100 data-[selected=true]:bg-gray-100'
-                    >
-                      {firstImage ? (
-                        <img
-                          src={firstImage}
-                          alt=''
-                          loading='lazy'
-                          className='w-10 h-10 shrink-0 object-contain bg-white rounded'
-                        />
-                      ) : (
-                        <div className='w-10 h-10 shrink-0 bg-white rounded flex items-center justify-center' aria-hidden='true'>
-                          <span className='material-symbols-outlined text-gray-400' style={{ fontSize: '24px' }}>
-                            inventory_2
-                          </span>
-                        </div>
-                      )}
-                      <div className='flex-1 min-w-0'>
-                        <p className='text-sm text-secondary font-medium truncate'>{product.name}</p>
-                        <div className='flex items-center gap-2 flex-wrap'>
-                          {hasDiscount ? (
-                            <>
-                              <span className='text-xs text-gray-400 line-through'>{formatPrice(product.price)}</span>
-                              <span className='text-sm font-bold text-red-600'>{formatPrice(displayPrice)}</span>
-                            </>
-                          ) : (
-                            <span className='text-sm font-bold text-primary'>{formatPrice(displayPrice)}</span>
-                          )}
-                        </div>
-                      </div>
-                    </Command.Item>
-                  );
-                })}
                 <Command.Item
                   value='ver-todos'
                   onSelect={() => handleSearch(trimmed)}
-                  className='flex items-center gap-2 w-full px-3 py-3 mt-1 border-t border-gray-200 text-sm font-bold text-secondary cursor-pointer hover:bg-gray-100 data-[selected=true]:bg-gray-100'
+                  className='flex shrink-0 items-center gap-2 w-full px-3 py-3 border-t border-gray-200 text-sm font-bold text-secondary cursor-pointer hover:bg-gray-100 data-[selected=true]:bg-gray-100'
                 >
                   <span className='material-symbols-outlined text-primary' style={{ fontSize: '20px' }} aria-hidden='true'>
                     search

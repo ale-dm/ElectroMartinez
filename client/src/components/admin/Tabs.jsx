@@ -4,10 +4,10 @@ const Tabs = ({ tabs, children }) => {
     const [activeTab, setActiveTab] = useState(0);
 
     return (
-        <div>
+        <div className='min-w-0'>
             {/* Pestañas */}
-            <div className='border-b border-gray-200 mb-6'>
-                <div className='flex gap-4 overflow-x-auto'>
+            <div className='border-b border-gray-200 mb-6 min-w-0'>
+                <div className='flex gap-4 overflow-x-auto max-w-full'>
                     {tabs.map((tab, index) => (
                         <button
                             key={index}

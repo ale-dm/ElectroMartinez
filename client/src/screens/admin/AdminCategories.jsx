@@ -227,9 +227,9 @@ const AdminCategories = () => {
 
     if (loading) {
         return (
-            <div className='flex'>
+            <div className='flex flex-col md:flex-row'>
                 <AdminSidebar />
-                <div className='flex-1 p-8'>
+                <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                     <div className='text-center py-20'>
                         <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '60px'}}>
                             progress_activity
@@ -242,21 +242,21 @@ const AdminCategories = () => {
     }
 
     return (
-        <div className='flex bg-gray-50 min-h-screen'>
+        <div className='flex flex-col md:flex-row bg-gray-50 min-h-screen'>
             <AdminSidebar />
             
-            <div className='flex-1 p-8'>
+            <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                 <Breadcrumbs items={[
                     { label: 'Dashboard', href: '/dashboard/admin' },
                     { label: 'Categorías' }
                 ]} />
 
-                <div className='bg-white rounded-lg shadow-lg p-6 mt-6'>
-                    <div className='flex justify-between items-center mb-6'>
-                        <h1 className='text-3xl font-bold text-secondary'>Gestión de Categorías</h1>
+                <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 mt-6'>
+                    <div className='flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6'>
+                        <h1 className='text-2xl sm:text-3xl font-bold text-secondary'>Gestión de Categorías</h1>
                         <button
                             onClick={() => handleOpenModal()}
-                            className='bg-primary hover:bg-yellow-600 text-white px-6 py-2 rounded-lg flex items-center gap-2 transition-colors'
+                            className='bg-primary hover:bg-yellow-600 text-white px-6 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors'
                         >
                             <span className='material-symbols-outlined'>add</span>
                             Nueva Categoría
@@ -264,9 +264,9 @@ const AdminCategories = () => {
                     </div>
 
                     {/* Filtros */}
-                    <div className='mb-6 flex gap-4'>
+                    <div className='mb-6 flex flex-col sm:flex-row gap-4'>
                                             {/* Búsqueda */}
-                            <div className='relative flex-1'>
+                            <div className='relative flex-1 min-w-0'>
                                 <input
                                     type='text'
                                     placeholder='Buscar categorías...'
@@ -281,7 +281,7 @@ const AdminCategories = () => {
                                 <select
                                     value={filterParent}
                                     onChange={(e) => setFilterParent(e.target.value)}
-                                    className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary'
+                                    className='w-full sm:w-auto px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary'
                                 >
                                     <option value='root'>Solo categorías principales</option>
                                     <option value='all'>Todas las categorías</option>
@@ -454,13 +454,13 @@ const AdminCategories = () => {
             {showModal && (
                 <div className='fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4'>
                     <div className='bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto'>
-                        <div className='p-6 border-b border-gray-200'>
-                            <h2 className='text-2xl font-bold text-secondary'>
+                        <div className='p-4 sm:p-6 border-b border-gray-200'>
+                            <h2 className='text-xl sm:text-2xl font-bold text-secondary'>
                                 {editingCategory ? 'Editar Categoría' : 'Nueva Categoría'}
                             </h2>
                         </div>
 
-                        <form onSubmit={handleSubmit} className='p-6 space-y-4'>
+                        <form onSubmit={handleSubmit} className='p-4 sm:p-6 space-y-4'>
                             {/* Nombre */}
                             <div>
                                 <label className='block text-sm font-medium text-gray-700 mb-2'>
@@ -533,7 +533,7 @@ const AdminCategories = () => {
                             </div>
 
                             {/* Orden y Estado */}
-                            <div className='grid grid-cols-2 gap-4'>
+                            <div className='grid grid-cols-1 sm:grid-cols-2 gap-4'>
                                 <div>
                                     <label className='block text-sm font-medium text-gray-700 mb-2'>
                                         Orden
@@ -563,7 +563,7 @@ const AdminCategories = () => {
                             </div>
 
                             {/* Buttons */}
-                            <div className='flex justify-end gap-3 pt-4 border-t border-gray-200'>
+                            <div className='flex flex-col sm:flex-row sm:justify-end gap-3 pt-4 border-t border-gray-200'>
                                 <button
                                     type='button'
                                     onClick={handleCloseModal}
