@@ -141,12 +141,12 @@ const RichTextEditor = ({ value, onChange, placeholder, rows = 10 }) => {
     };
 
     return (
-        <div className='border-2 border-gray-300 rounded-lg overflow-hidden focus-within:border-primary transition-colors'>
+        <div className='min-w-0 max-w-full border-2 border-gray-300 rounded-lg overflow-hidden focus-within:border-primary transition-colors'>
             {/* Toolbar Principal */}
             <div className='bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-300 p-2'>
                 <div className='flex flex-wrap gap-1 items-center'>
                     {/* Botones de formato */}
-                    <div className='flex gap-1 border-r border-gray-300 pr-2'>
+                    <div className='flex flex-wrap gap-1 border-r border-gray-300 pr-2'>
                         {formatButtons.map((btn, idx) => (
                             <button
                                 key={idx}
@@ -166,7 +166,7 @@ const RichTextEditor = ({ value, onChange, placeholder, rows = 10 }) => {
                     </div>
                     
                     {/* Inserciones rápidas */}
-                    <div className='flex gap-1 border-r border-gray-300 pr-2'>
+                    <div className='flex flex-wrap gap-1 border-r border-gray-300 pr-2'>
                         {quickInserts.map((btn, idx) => (
                             <button
                                 key={idx}
@@ -186,7 +186,7 @@ const RichTextEditor = ({ value, onChange, placeholder, rows = 10 }) => {
                     </div>
 
                     {/* Plantillas */}
-                    <div className='flex gap-1 border-r border-gray-300 pr-2'>
+                    <div className='flex flex-wrap gap-1 border-r border-gray-300 pr-2'>
                         {templates.map((tmpl, idx) => (
                             <button
                                 key={idx}
@@ -206,7 +206,7 @@ const RichTextEditor = ({ value, onChange, placeholder, rows = 10 }) => {
                     <div className='flex-1'></div>
 
                     {/* Botones de acción */}
-                    <div className='flex gap-2'>
+                    <div className='flex flex-wrap gap-2'>
                         <button
                             type='button'
                             onClick={() => setShowHelp(!showHelp)}
@@ -272,12 +272,12 @@ const RichTextEditor = ({ value, onChange, placeholder, rows = 10 }) => {
             {/* Editor / Preview */}
             <div className='bg-white'>
                 {showPreview ? (
-                    <div className='p-6'>
+                    <div className='p-3 sm:p-6'>
                         <div className='mb-2 flex items-center gap-2 text-sm text-gray-600'>
                             <span className='material-symbols-outlined' style={{fontSize: '16px'}}>visibility</span>
                             <span className='font-medium'>Vista previa - Así se verá en la tienda:</span>
                         </div>
-                        <div className='border-2 border-dashed border-gray-300 rounded-lg p-6 bg-gray-50'>
+                        <div className='border-2 border-dashed border-gray-300 rounded-lg p-4 sm:p-6 bg-gray-50'>
                             {value ? (
                                 <div 
                                     className='prose prose-sm max-w-none'
@@ -318,7 +318,7 @@ const RichTextEditor = ({ value, onChange, placeholder, rows = 10 }) => {
             </div>
 
             {/* Barra inferior con estadísticas */}
-            <div className='bg-gray-50 border-t border-gray-300 px-4 py-2 flex items-center justify-between text-xs text-gray-600'>
+            <div className='bg-gray-50 border-t border-gray-300 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600'>
                 <div className='flex items-center gap-4'>
                     <span>{value.length} caracteres</span>
                     <span>•</span>

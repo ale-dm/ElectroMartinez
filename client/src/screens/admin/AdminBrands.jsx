@@ -207,9 +207,9 @@ const AdminBrands = () => {
 
     if (loading) {
         return (
-            <div className='flex'>
+            <div className='flex flex-col md:flex-row'>
                 <AdminSidebar />
-                <div className='flex-1 p-8'>
+                <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                     <div className='text-center py-20'>
                         <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '60px'}}>
                             progress_activity
@@ -222,21 +222,21 @@ const AdminBrands = () => {
     }
 
     return (
-        <div className='flex bg-gray-50 min-h-screen'>
+        <div className='flex flex-col md:flex-row bg-gray-50 min-h-screen'>
             <AdminSidebar />
             
-            <div className='flex-1 p-8'>
+            <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                 <Breadcrumbs items={[
                     { label: 'Dashboard', href: '/dashboard/admin' },
                     { label: 'Marcas' }
                 ]} />
 
-                <div className='bg-white rounded-lg shadow-lg p-6 mt-6'>
-                    <div className='flex justify-between items-center mb-6'>
-                        <h1 className='text-3xl font-bold text-secondary'>Gestión de Marcas</h1>
+                <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 mt-6'>
+                    <div className='flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6'>
+                        <h1 className='text-2xl sm:text-3xl font-bold text-secondary'>Gestión de Marcas</h1>
                         <button
                             onClick={() => handleOpenModal()}
-                            className='bg-primary hover:bg-yellow-600 text-white px-6 py-2 rounded-lg flex items-center gap-2 transition-colors'
+                            className='bg-primary hover:bg-yellow-600 text-white px-6 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors'
                         >
                             <span className='material-symbols-outlined'>add</span>
                             Nueva Marca
@@ -245,7 +245,7 @@ const AdminBrands = () => {
 
                     {/* Filtros */}
                     <div className='mb-6 flex gap-4'>
-                        <div className='flex-1'>
+                        <div className='flex-1 min-w-0'>
                             <input
                                 type='text'
                                 placeholder='Buscar por nombre o descripción...'
@@ -387,8 +387,8 @@ const AdminBrands = () => {
             {showModal && (
                 <div className='fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4'>
                     <div className='bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto'>
-                        <div className='sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center'>
-                            <h2 className='text-2xl font-bold text-secondary'>
+                        <div className='sticky top-0 bg-white border-b border-gray-200 px-4 sm:px-6 py-4 flex justify-between items-center'>
+                            <h2 className='text-xl sm:text-2xl font-bold text-secondary'>
                                 {editingBrand ? 'Editar Marca' : 'Nueva Marca'}
                             </h2>
                             <button
@@ -399,7 +399,7 @@ const AdminBrands = () => {
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmit} className='p-6 space-y-4'>
+                        <form onSubmit={handleSubmit} className='p-4 sm:p-6 space-y-4'>
                             {/* Nombre */}
                             <div>
                                 <label className='block text-sm font-medium text-gray-700 mb-2'>
@@ -466,7 +466,7 @@ const AdminBrands = () => {
                                 />
                             </div>
 
-                            <div className='grid grid-cols-2 gap-4'>
+                            <div className='grid grid-cols-1 sm:grid-cols-2 gap-4'>
                                 {/* Orden */}
                                 <div>
                                     <label className='block text-sm font-medium text-gray-700 mb-2'>
@@ -501,7 +501,7 @@ const AdminBrands = () => {
                             </div>
 
                             {/* Botones */}
-                            <div className='flex justify-end gap-3 pt-4'>
+                            <div className='flex flex-col sm:flex-row sm:justify-end gap-3 pt-4'>
                                 <button
                                     type='button'
                                     onClick={handleCloseModal}

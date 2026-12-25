@@ -2,6 +2,14 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (panel: formularios en móvil)
+
+- Fix vista #4: el formulario de producto (nuevo y editar) apila la barra lateral en móvil (`flex-col md:flex-row`), usa `min-w-0` en el contenido principal y padding adaptable (`p-4 sm:p-6 md:p-8`) en la página y el formulario; las tarjetas y el editor de texto parten o ajustan sus barras, las fechas/horas de descuento se apilan y los botones de guardar/cancelar también. Las pestañas se desplazan solo dentro de su fila (`overflow-x-auto`), no arrastran la página y la pestaña activa queda visible al pulsarla. Comprobado con `agent-browser` y datos simulados a 390 y 320 px en las 6 pestañas, en nuevo y editar, y con descuento activo: `scrollWidth` de la página = 390/320, sin campos, botones ni miniaturas fuera de pantalla; la fila de pestañas mide 1317 px dentro de 326/256 px. En escritorio se mantienen los mismos tamaños y disposición (`sm:`/`md:`).
+- Fix vista #4: categorías y marcas tenían el mismo fallo de barra lateral y contenido; se aplica el mismo arreglo de disposición, cabeceras, filtros y modales (paddings adaptables, modal a una columna y botones apilados en móvil). Comprobado a 390 y 320 px: página `scrollWidth` = 390/320 y modal de 358/288 px sin desbordes.
+- Ya pasaba antes de #21: medido con el mismo servidor simulado en el commit anterior (`66f4297`), a 390 y 320 px el formulario de producto daba `scrollWidth` 1567, categorías 1254 y marcas 1208; la disposición y las pestañas no cambiaron en #21 (solo se sustituyó el campo de imágenes por `PhotoDropzone`).
+- Otras pantallas con la misma barra lateral que siguen con desbordamiento horizontal (no tocadas aquí; mismo `scrollWidth` a 390 y 320 px): Dashboard 565 px, Análisis de Ventas 791 px, detalle de pedido 552 px, Cupones 1409 px y Devoluciones 1429 px. Productos y Pedidos (listado) ya caben (390/320).
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde. No hay tests en `client/` y no se ha tocado `server/`.
+
 ## 2026-12-25 (vista: buscador y acciones del panel)
 
 - Fix vista #9: en escritorio la lista de sugerencias del buscador puede ser más ancha que el campo, hasta `26rem` o el ancho del campo si es mayor, sin salirse de la pantalla (`calc(100vw - 4rem)` de tope; medido a 1280 px con sesión de administrador: campo 274 px, lista 416 px y borde derecho en 746 < 1280; a 768 px: borde derecho en 746 < 768). Los nombres usan `line-clamp-2` y se leen en dos líneas (40 px) en escritorio y móvil. En 390 y 320 px la lista mantiene el ancho del campo.
