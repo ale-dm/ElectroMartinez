@@ -1,44 +1,75 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import Breadcrumbs from '../../components/admin/Breadcrumbs';
+import AdminTable, { sortingFns } from '../../components/admin/AdminTable';
+
+const toFiniteNumber = (value) => {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+};
+
+const toDateValue = (value) => {
+    if (!value) return null;
+    const time = new Date(value).getTime();
+    return Number.isFinite(time) ? time : null;
+};
 
 const AdminOrders = () => {
     const navigate = useNavigate();
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(false);
+    const requestSeq = useRef(0);
+    const activeController = useRef(null);
     const [filters, setFilters] = useState({
-        search: '',
         status: '',
         paymentStatus: '',
         paymentMethod: ''
     });
 
-    useEffect(() => {
-        fetchOrders();
-    }, []);
+    const fetchOrders = useCallback(async () => {
+        const requestId = ++requestSeq.current;
+        if (activeController.current) activeController.current.abort();
+        const controller = new AbortController();
+        activeController.current = controller;
+        setError(false);
 
-    const fetchOrders = async () => {
         try {
-            const config = {
+            const res = await axios.get(`${URLDevelopment}/api/order`, {
                 headers: {
                     'x-auth-token': localStorage.getItem('token')
-                }
-            };
-            const res = await axios.get(`${URLDevelopment}/api/order`, config);
-            setOrders(res.data);
-        } catch (error) {
-            console.error('Error al cargar pedidos:', error);
+                },
+                signal: controller.signal
+            });
+            if (requestId !== requestSeq.current) return;
+            setOrders(Array.isArray(res.data) ? res.data : []);
+        } catch (err) {
+            if (controller.signal.aborted || requestId !== requestSeq.current) return;
+            if (axios.isCancel?.(err) || err?.code === 'ERR_CANCELED') return;
+            console.error('Error al cargar pedidos:', err);
+            setError(true);
             toast.error('Error al cargar pedidos');
         } finally {
-            setLoading(false);
+            if (requestId === requestSeq.current) {
+                setLoading(false);
+            }
         }
-    };
+    }, []);
 
-    const handleStatusChange = async (orderId, newStatus) => {
+    useEffect(() => {
+        fetchOrders();
+        return () => {
+            requestSeq.current++;
+            activeController.current?.abort();
+        };
+    }, [fetchOrders]);
+
+    const handleStatusChange = useCallback(async (orderId, newStatus) => {
         try {
             const config = {
                 headers: {
@@ -52,12 +83,12 @@ const AdminOrders = () => {
                 config
             );
             toast.success('Estado actualizado correctamente');
-            fetchOrders();
-        } catch (error) {
-            console.error('Error al actualizar estado:', error);
+            await fetchOrders();
+        } catch (err) {
+            console.error('Error al actualizar estado:', err);
             toast.error('Error al actualizar estado');
         }
-    };
+    }, [fetchOrders]);
 
     const handleFilterChange = (e) => {
         setFilters({
@@ -66,33 +97,20 @@ const AdminOrders = () => {
         });
     };
 
-    const filteredOrders = orders.filter(order => {
-        const matchSearch = order.orderNumber?.toLowerCase().includes(filters.search.toLowerCase()) ||
-                          order.user?.name?.toLowerCase().includes(filters.search.toLowerCase()) ||
-                          order.user?.email?.toLowerCase().includes(filters.search.toLowerCase());
-        const matchStatus = !filters.status || order.orderStatus === filters.status;
-        const matchPaymentStatus = !filters.paymentStatus || order.paymentStatus === filters.paymentStatus;
-        const matchPaymentMethod = !filters.paymentMethod || order.paymentMethod === filters.paymentMethod;
+    const filteredOrders = useMemo(() => {
+        return orders.filter((order) => {
+            const matchStatus = !filters.status || order?.orderStatus === filters.status;
+            const matchPaymentStatus = !filters.paymentStatus || order?.paymentStatus === filters.paymentStatus;
+            const matchPaymentMethod = !filters.paymentMethod || order?.paymentMethod === filters.paymentMethod;
 
-        return matchSearch && matchStatus && matchPaymentStatus && matchPaymentMethod;
-    });
+            return matchStatus && matchPaymentStatus && matchPaymentMethod;
+        });
+    }, [orders, filters]);
 
-    const getStatusBadge = (status) => {
-        const statusConfig = {
-            pendiente: { bg: 'bg-yellow-100', text: 'text-yellow-800', label: 'Pendiente' },
-            confirmado: { bg: 'bg-blue-100', text: 'text-blue-800', label: 'Confirmado' },
-            procesando: { bg: 'bg-purple-100', text: 'text-purple-800', label: 'Procesando' },
-            enviado: { bg: 'bg-indigo-100', text: 'text-indigo-800', label: 'Enviado' },
-            entregado: { bg: 'bg-green-100', text: 'text-green-800', label: 'Entregado' },
-            cancelado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Cancelado' }
-        };
-        const config = statusConfig[status] || statusConfig.pendiente;
-        return (
-            <span className={`px-3 py-1 rounded-full text-xs font-semibold ${config.bg} ${config.text}`}>
-                {config.label}
-            </span>
-        );
-    };
+    const filtersKey = useMemo(
+        () => [filters.status, filters.paymentStatus, filters.paymentMethod].join('|'),
+        [filters]
+    );
 
     const getPaymentBadge = (status) => {
         const config = {
@@ -109,7 +127,10 @@ const AdminOrders = () => {
     };
 
     const formatDate = (date) => {
-        return new Date(date).toLocaleDateString('es-ES', {
+        if (!date) return '—';
+        const parsed = new Date(date);
+        if (Number.isNaN(parsed.getTime())) return '—';
+        return parsed.toLocaleDateString('es-ES', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',
@@ -118,13 +139,131 @@ const AdminOrders = () => {
         });
     };
 
+    const columns = useMemo(() => [
+        {
+            id: 'orderNumber',
+            header: 'Pedido',
+            accessorFn: (order) => order?.orderNumber ?? '',
+            sortingFn: sortingFns.text,
+            cell: ({ row }) => {
+                const order = row.original;
+                return (
+                    <div>
+                        <p className='font-semibold text-secondary text-base'>{order?.orderNumber || '—'}</p>
+                        <p className='text-sm text-gray-500 capitalize'>{order?.paymentMethod || '—'}</p>
+                    </div>
+                );
+            }
+        },
+        {
+            id: 'customer',
+            header: 'Cliente',
+            accessorFn: (order) => order?.user?.name ?? order?.user?.email ?? '',
+            sortingFn: sortingFns.text,
+            cell: ({ row }) => {
+                const order = row.original;
+                return (
+                    <div>
+                        <p className='font-medium text-base'>{order?.user?.name || 'N/A'}</p>
+                        <p className='text-xs text-gray-500'>{order?.user?.email || 'N/A'}</p>
+                    </div>
+                );
+            }
+        },
+        {
+            id: 'createdAt',
+            header: 'Fecha',
+            accessorFn: (order) => toDateValue(order?.createdAt),
+            sortingFn: sortingFns.number,
+            cell: ({ row }) => (
+                <span className='text-sm text-gray-700'>
+                    {formatDate(row.original?.createdAt)}
+                </span>
+            )
+        },
+        {
+            id: 'totalPrice',
+            header: 'Total',
+            accessorFn: (order) => toFiniteNumber(order?.totalPrice),
+            sortingFn: sortingFns.number,
+            cell: ({ row }) => {
+                const order = row.original;
+                const total = toFiniteNumber(order?.totalPrice);
+                const itemCount = Array.isArray(order?.items) ? order.items.length : 0;
+                return (
+                    <div>
+                        <p className='font-semibold text-primary text-base'>
+                            {total === null ? '—' : `${total.toFixed(2)}€`}
+                        </p>
+                        <p className='text-sm text-gray-500'>
+                            {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
+                        </p>
+                    </div>
+                );
+            }
+        },
+        {
+            id: 'paymentStatus',
+            header: 'Pago',
+            accessorFn: (order) => order?.paymentStatus ?? '',
+            sortingFn: sortingFns.text,
+            cell: ({ row }) => getPaymentBadge(row.original?.paymentStatus)
+        },
+        {
+            id: 'orderStatus',
+            header: 'Estado',
+            accessorFn: (order) => order?.orderStatus ?? '',
+            sortingFn: sortingFns.text,
+            cell: ({ row }) => {
+                const order = row.original;
+                return (
+                    <select
+                        value={order?.orderStatus || 'pendiente'}
+                        onChange={(e) => handleStatusChange(order?._id, e.target.value)}
+                        aria-label={`Cambiar estado del pedido ${order?.orderNumber || ''}`}
+                        className='px-3 py-1 border border-gray-300 rounded-lg text-sm focus:border-primary focus:outline-none min-h-[44px]'
+                    >
+                        <option value='pendiente'>Pendiente</option>
+                        <option value='confirmado'>Confirmado</option>
+                        <option value='procesando'>Procesando</option>
+                        <option value='enviado'>Enviado</option>
+                        <option value='entregado'>Entregado</option>
+                        <option value='cancelado'>Cancelado</option>
+                    </select>
+                );
+            }
+        },
+        {
+            id: 'actions',
+            header: 'Acciones',
+            enableSorting: false,
+            meta: { isActions: true },
+            cell: ({ row }) => {
+                const order = row.original;
+                return (
+                    <button
+                        type='button'
+                        onClick={() => navigate(`/dashboard/admin/pedidos/${order?._id}`)}
+                        className='text-primary hover:text-yellow-600 font-semibold text-sm flex items-center gap-1 min-h-[44px]'
+                        aria-label={`Ver detalle del pedido ${order?.orderNumber || ''}`}
+                    >
+                        <span className='material-symbols-outlined' style={{ fontSize: '18px' }}>
+                            visibility
+                        </span>
+                        Ver Detalle
+                    </button>
+                );
+            }
+        }
+    ], [handleStatusChange, navigate]);
+
     if (loading) {
         return (
-            <div className='flex'>
+            <div className='flex flex-col md:flex-row bg-gray-50 min-h-screen'>
                 <AdminSidebar />
-                <div className='flex-1 p-8'>
+                <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                     <div className='text-center py-20'>
-                        <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '60px'}}>
+                        <span className='material-symbols-outlined animate-spin text-primary' style={{ fontSize: '60px' }}>
                             progress_activity
                         </span>
                         <p className='text-gray-600 mt-4 text-lg'>Cargando pedidos...</p>
@@ -134,185 +273,103 @@ const AdminOrders = () => {
         );
     }
 
+    const filtersPanel = (
+        <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'>
+            <div>
+                <label className='block text-sm font-medium text-gray-700 mb-2'>
+                    Estado del Pedido
+                </label>
+                <select
+                    name='status'
+                    value={filters.status}
+                    onChange={handleFilterChange}
+                    className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                >
+                    <option value=''>Todos</option>
+                    <option value='pendiente'>Pendiente</option>
+                    <option value='confirmado'>Confirmado</option>
+                    <option value='procesando'>Procesando</option>
+                    <option value='enviado'>Enviado</option>
+                    <option value='entregado'>Entregado</option>
+                    <option value='cancelado'>Cancelado</option>
+                </select>
+            </div>
+
+            <div>
+                <label className='block text-sm font-medium text-gray-700 mb-2'>
+                    Estado de Pago
+                </label>
+                <select
+                    name='paymentStatus'
+                    value={filters.paymentStatus}
+                    onChange={handleFilterChange}
+                    className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                >
+                    <option value=''>Todos</option>
+                    <option value='pendiente'>Pendiente</option>
+                    <option value='pagado'>Pagado</option>
+                    <option value='rechazado'>Rechazado</option>
+                </select>
+            </div>
+
+            <div>
+                <label className='block text-sm font-medium text-gray-700 mb-2'>
+                    Método de Pago
+                </label>
+                <select
+                    name='paymentMethod'
+                    value={filters.paymentMethod}
+                    onChange={handleFilterChange}
+                    className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                >
+                    <option value=''>Todos</option>
+                    <option value='transferencia'>Transferencia</option>
+                    <option value='contrareembolso'>Contrareembolso</option>
+                    <option value='tarjeta'>Tarjeta</option>
+                </select>
+            </div>
+        </div>
+    );
+
     return (
-        <div className='flex bg-gray-50 min-h-screen'>
+        <div className='flex flex-col md:flex-row bg-gray-50 min-h-screen'>
             <AdminSidebar />
-            
-            <div className='flex-1 p-8'>
+
+            <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                 <Breadcrumbs items={[
                     { label: 'Dashboard', href: '/dashboard/admin' },
                     { label: 'Pedidos' }
                 ]} />
 
-                <div className='bg-white rounded-lg shadow-lg p-6 mt-6'>
-                    <div className='flex justify-between items-center mb-6'>
-                        <h1 className='text-3xl font-bold text-secondary'>Gestión de Pedidos</h1>
+                <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 mt-6'>
+                    <div className='flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6'>
+                        <h1 className='text-2xl sm:text-3xl font-bold text-secondary'>Gestión de Pedidos</h1>
                     </div>
 
-                {/* Filtros */}
-                <div className='mb-6'>
-                    <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4'>
-                        <div>
-                            <label className='block text-sm font-medium text-gray-700 mb-2'>
-                                Buscar
-                            </label>
-                            <input
-                                type='text'
-                                name='search'
-                                value={filters.search}
-                                onChange={handleFilterChange}
-                                placeholder='Número, cliente, email...'
-                                className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                            />
-                        </div>
-
-                        <div>
-                            <label className='block text-sm font-medium text-gray-700 mb-2'>
-                                Estado del Pedido
-                            </label>
-                            <select
-                                name='status'
-                                value={filters.status}
-                                onChange={handleFilterChange}
-                                className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                            >
-                                <option value=''>Todos</option>
-                                <option value='pendiente'>Pendiente</option>
-                                <option value='confirmado'>Confirmado</option>
-                                <option value='procesando'>Procesando</option>
-                                <option value='enviado'>Enviado</option>
-                                <option value='entregado'>Entregado</option>
-                                <option value='cancelado'>Cancelado</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label className='block text-sm font-medium text-gray-700 mb-2'>
-                                Estado de Pago
-                            </label>
-                            <select
-                                name='paymentStatus'
-                                value={filters.paymentStatus}
-                                onChange={handleFilterChange}
-                                className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                            >
-                                <option value=''>Todos</option>
-                                <option value='pendiente'>Pendiente</option>
-                                <option value='pagado'>Pagado</option>
-                                <option value='rechazado'>Rechazado</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label className='block text-sm font-medium text-gray-700 mb-2'>
-                                Método de Pago
-                            </label>
-                            <select
-                                name='paymentMethod'
-                                value={filters.paymentMethod}
-                                onChange={handleFilterChange}
-                                className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                            >
-                                <option value=''>Todos</option>
-                                <option value='transferencia'>Transferencia</option>
-                                <option value='contrareembolso'>Contrareembolso</option>
-                                <option value='tarjeta'>Tarjeta</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Tabla de pedidos */}
-                <div className='overflow-x-auto'>
-                    <table className='min-w-full'>
-                            <thead className='bg-secondary text-white'>
-                                <tr>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Pedido
-                                    </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Cliente
-                                    </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Fecha
-                                    </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Total
-                                    </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Pago
-                                    </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Estado
-                                    </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
-                                        Acciones
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody className='divide-y divide-gray-200'>
-                                {filteredOrders.length === 0 ? (
-                                    <tr>
-                                        <td colSpan='7' className='px-6 py-12 text-center text-gray-500'>
-                                            No hay pedidos que coincidan con los filtros
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    filteredOrders.map((order) => (
-                                        <tr key={order._id} className='hover:bg-gray-50'>
-                                            <td className='px-6 py-4'>
-                                                <div>
-                                                    <p className='font-semibold text-secondary text-base'>{order.orderNumber}</p>
-                                                    <p className='text-sm text-gray-500 capitalize'>{order.paymentMethod}</p>
-                                                </div>
-                                            </td>
-                                            <td className='px-6 py-4'>
-                                                <div>
-                                                    <p className='font-medium text-base'>{order.user?.name || 'N/A'}</p>
-                                                    <p className='text-xs text-gray-500'>{order.user?.email || 'N/A'}</p>
-                                                </div>
-                                            </td>
-                                            <td className='px-6 py-4 text-sm text-gray-700'>
-                                                {formatDate(order.createdAt)}
-                                            </td>
-                                            <td className='px-6 py-4'>
-                                                <p className='font-semibold text-primary text-base'>{order.totalPrice.toFixed(2)}€</p>
-                                                <p className='text-sm text-gray-500'>{order.items.length} productos</p>
-                                            </td>
-                                            <td className='px-6 py-4'>
-                                                {getPaymentBadge(order.paymentStatus)}
-                                            </td>
-                                            <td className='px-6 py-4'>
-                                                <select
-                                                    value={order.orderStatus}
-                                                    onChange={(e) => handleStatusChange(order._id, e.target.value)}
-                                                    className='px-3 py-1 border border-gray-300 rounded-lg text-sm focus:border-primary focus:outline-none'
-                                                >
-                                                    <option value='pendiente'>Pendiente</option>
-                                                    <option value='confirmado'>Confirmado</option>
-                                                    <option value='procesando'>Procesando</option>
-                                                    <option value='enviado'>Enviado</option>
-                                                    <option value='entregado'>Entregado</option>
-                                                    <option value='cancelado'>Cancelado</option>
-                                                </select>
-                                            </td>
-                                            <td className='px-6 py-4'>
-                                                <button
-                                                    onClick={() => navigate(`/dashboard/admin/pedidos/${order._id}`)}
-                                                    className='text-primary hover:text-yellow-600 font-semibold text-sm flex items-center gap-1'
-                                                >
-                                                    <span className='material-symbols-outlined' style={{fontSize: '18px'}}>
-                                                        visibility
-                                                    </span>
-                                                    Ver Detalle
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
+                    <AdminTable
+                        data={filteredOrders}
+                        columns={columns}
+                        getSearchText={(order) => [
+                            order?.orderNumber,
+                            order?.user?.name,
+                            order?.user?.email
+                        ].filter(Boolean).join(' ')}
+                        searchPlaceholder='Número, cliente, email...'
+                        itemLabel='pedidos'
+                        totalCount={orders.length}
+                        initialSorting={[{ id: 'createdAt', desc: true }]}
+                        emptyMessage='No hay pedidos registrados'
+                        emptySearchMessage='No se encontraron pedidos'
+                        emptyFilteredMessage='No hay pedidos que coincidan con los filtros'
+                        filters={filtersPanel}
+                        error={error}
+                        errorMessage='No se pudieron cargar los pedidos.'
+                        onRetry={() => {
+                            setLoading(true);
+                            fetchOrders();
+                        }}
+                        resetKey={filtersKey}
+                    />
                 </div>
             </div>
         </div>

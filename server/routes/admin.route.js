@@ -108,6 +108,21 @@ router.get('/stats', auth, adminAuth, async (req, res) => {
     }
 });
 
+// @route   GET api/admin/products
+// @desc    Listar todos los productos del panel de administración
+// @access  Private Admin
+router.get('/products', auth, adminAuth, async (req, res) => {
+    try {
+        const products = await Product.find()
+            .populate('category')
+            .sort({ createdAt: -1 });
+        res.json(products);
+    } catch (error) {
+        console.error('Error al obtener productos del panel:', error);
+        res.status(500).json({ error: 'No se pudieron cargar los productos' });
+    }
+});
+
 // @route   GET api/admin/sales-stats
 // @desc    Get sales statistics for charts
 // @access  Private Admin
