@@ -130,6 +130,17 @@ describe('Factura PDF de demostración', () => {
     expect(longTotalsLabels.every((run) => run.font === '/F1')).toBe(true);
   });
 
+  test('usa el número de factura correlativo guardado y conserva el formato antiguo si no existe', async () => {
+    const conNumero = await generateInvoice({
+      ...buildOrder(1),
+      invoiceNumber: 'FAC-2026-000042'
+    });
+    expect(inflateStreams(conNumero).map(decodeStreamText).join('\n')).toContain('FAC-2026-000042');
+
+    const antiguo = await generateInvoice(buildOrder(1));
+    expect(inflateStreams(antiguo).map(decodeStreamText).join('\n')).toContain('FAC-2026-0001');
+  });
+
   test('el pedido nuevo desglosa el IVA incluido y conserva el total guardado', async () => {
     const pedidoNuevo = {
       ...buildOrder(1),

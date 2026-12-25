@@ -26,7 +26,12 @@ const orderSchema = new mongoose.Schema({
             required: true,
             min: 0
         },
-        image: String
+        image: String,
+        // Solo en pedidos con Stripe Checkout: control de descuento de existencias al pagar.
+        stockStatus: {
+            type: String,
+            enum: ['pending', 'done', 'insufficient']
+        }
     }],
     shippingAddress: {
         fullName: {
@@ -75,6 +80,44 @@ const orderSchema = new mongoose.Schema({
         type: String,
         default: null
     },
+    // 'legacy' (o ausente en pedidos antiguos) = flujo anterior.
+    // 'stripe_checkout' = pedido pendiente creado antes de pagar; solo cuenta como venta si está pagado.
+    paymentFlow: {
+        type: String,
+        enum: ['legacy', 'stripe_checkout'],
+        default: 'legacy'
+    },
+    stripeCheckoutSessionId: {
+        type: String
+    },
+    stripePaymentIntentId: String,
+    paidAt: Date,
+    invoiceNumber: {
+        type: String,
+        unique: true,
+        sparse: true
+    },
+    invoiceClaimedAt: Date,
+    stockShortage: {
+        type: Boolean,
+        default: false
+    },
+    stockShortageItems: [{
+        product: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Product'
+        },
+        name: String,
+        requested: Number,
+        available: Number
+    }],
+    confirmationEmailStatus: {
+        type: String,
+        enum: ['pending', 'claimed', 'sent', 'failed', 'skipped']
+    },
+    confirmationEmailClaimedAt: Date,
+    confirmationEmailSentAt: Date,
+    fulfilledAt: Date,
     coupon: {
         code: String,
         discount: Number,
@@ -128,6 +171,8 @@ const orderSchema = new mongoose.Schema({
 }, {
     timestamps: true
 });
+
+orderSchema.index({ stripeCheckoutSessionId: 1 }, { unique: true, sparse: true });
 
 // Generar número de orden antes de guardar
 orderSchema.pre('save', async function() {

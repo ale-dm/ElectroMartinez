@@ -72,9 +72,10 @@ CLOUDINARY_CLOUD_NAME=tu_cloud_name
 CLOUDINARY_API_KEY=tu_api_key
 CLOUDINARY_API_SECRET=tu_api_secret
 
-# Stripe (https://dashboard.stripe.com/apikeys)
-STRIPE_SECRET_KEY=sk_live_tu_clave_secreta
-STRIPE_WEBHOOK_SECRET=whsec_tu_webhook_secret
+# Stripe (solo modo de prueba; valores inventados)
+# https://dashboard.stripe.com/test/apikeys
+STRIPE_SECRET_KEY=sk_test_clave_inventada_solo_ejemplo
+STRIPE_WEBHOOK_SECRET=whsec_secreto_inventado_solo_ejemplo
 
 # Resend (https://resend.com/api-keys)
 RESEND_API_KEY=re_tu_api_key
@@ -270,8 +271,17 @@ ecommerce-mern/
 - `PUT /api/returns/admin/:returnId/status` - Actualizar estado (Admin)
 
 ### Stripe
-- `POST /api/stripe/create-payment-intent` - Crear intento de pago (Privado)
-- `POST /api/stripe/webhook` - Webhook de eventos de Stripe
+- `POST /api/stripe/create-checkout-session` - Crear el pedido pendiente y la sesión de Stripe Checkout incrustada, solo con tarjeta (Privado)
+- `POST /api/stripe/create-payment-intent` - Crear intento de pago del flujo anterior (Privado; se elimina en #40)
+- `POST /api/stripe/webhook` - Webhook firmado de Stripe: marca el pedido como pagado, descuenta existencias, cuenta el cupón, asigna número de factura y envía el correo. Se monta antes del `bodyParser.json` para leer el cuerpo sin procesar.
+
+#### Configurar el webhook de Stripe
+
+1. Configura `STRIPE_SECRET_KEY` con una clave **de prueba** (`sk_test_...` o `rk_test_...`) y `FRONTEND_URL` con la URL de la web. El servidor rechaza claves `live` y no las imprime en errores ni registros.
+2. En el Dashboard de Stripe (Workbench → Webhooks) o con la CLI, apunta el endpoint a `https://<tu-servidor>/api/stripe/webhook` y copia su secreto de firma en `STRIPE_WEBHOOK_SECRET`. Stripe tiene que poder llegar a esa URL pública por HTTPS.
+3. Escucha al menos los eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` y `checkout.session.async_payment_failed`.
+4. En local, con Stripe CLI: `stripe listen --forward-to localhost:5000/api/stripe/webhook` y usa el `whsec_...` que imprime (`stripe listen --print-secret`) como `STRIPE_WEBHOOK_SECRET`.
+5. Prueba el pago con la tarjeta `4242 4242 4242 4242` (cualquier fecha futura y CVC). El pedido solo pasa a pagado cuando llega el aviso firmado; un aviso repetido no duplica nada.
 
 ### Cupones
 - `POST /api/coupon` - Crear cupón (Admin)
@@ -297,9 +307,9 @@ CLOUDINARY_CLOUD_NAME=tu_cloud_name
 CLOUDINARY_API_KEY=tu_api_key
 CLOUDINARY_API_SECRET=tu_api_secret
 
-# Stripe
-STRIPE_SECRET_KEY=sk_test_xxxxx
-STRIPE_WEBHOOK_SECRET=whsec_xxxxx
+# Stripe (solo modo de prueba; valores inventados)
+STRIPE_SECRET_KEY=sk_test_clave_inventada_solo_ejemplo
+STRIPE_WEBHOOK_SECRET=whsec_secreto_inventado_solo_ejemplo
 
 # Resend (Emails)
 RESEND_API_KEY=re_xxxxx
@@ -327,8 +337,8 @@ Asegúrate de configurar todas las variables en tu servicio de hosting:
 - `MONGO_URL` - URL de MongoDB Atlas (producción)
 - `JWT_SECRET` - Clave JWT segura (mínimo 32 caracteres)
 - `CLOUDINARY_*` - Credenciales de Cloudinary
-- `STRIPE_SECRET_KEY` - Clave de Stripe en modo live
-- `STRIPE_WEBHOOK_SECRET` - Secret del webhook de Stripe
+- `STRIPE_SECRET_KEY` - Clave de Stripe en modo de prueba (las claves `live` se rechazan; es una demostración)
+- `STRIPE_WEBHOOK_SECRET` - Secret del webhook de Stripe (`/api/stripe/webhook`)
 - `RESEND_API_KEY` - API key de Resend con dominio verificado
 
 ### Recomendaciones de Seguridad
@@ -344,7 +354,7 @@ Asegúrate de configurar todas las variables en tu servicio de hosting:
 
 4. **Rate Limiting:** Ya configurado en el servidor
 
-5. **Stripe Webhooks:** Configura el endpoint en dashboard de Stripe
+5. **Stripe Webhooks:** Configura el endpoint público `https://<tu-servidor>/api/stripe/webhook` en el Dashboard de Stripe y su secreto en `STRIPE_WEBHOOK_SECRET`
 
 ## 🔧 Troubleshooting
 
@@ -402,8 +412,8 @@ PORT=5001
 - Genera un JWT_SECRET seguro de 32+ caracteres
 - Configura IPs específicas en MongoDB Atlas Network Access
 - Verifica dominio en Resend para envío de emails
-- Configura webhooks de Stripe con tu URL de producción
-- Usa claves de Stripe en modo `live` (no `test`)
+- Configura el webhook de Stripe en `/api/stripe/webhook` con una URL pública a la que Stripe pueda llegar
+- Usa solo claves de Stripe en modo de prueba: el servidor rechaza las claves `live`
 
 ## 📄 Licencia
 

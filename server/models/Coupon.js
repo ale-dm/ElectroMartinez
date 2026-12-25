@@ -46,6 +46,11 @@ const couponSchema = new mongoose.Schema({
         default: 0,
         min: [0, 'El contador de uso no puede ser negativo']
     },
+    // Pedidos ya contados en usedCount: evita sumar dos veces el mismo pedido.
+    countedOrderIds: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Order'
+    }],
     isActive: {
         type: Boolean,
         default: true

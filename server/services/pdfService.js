@@ -158,7 +158,7 @@ const generateInvoice = (order) => {
                .text('DEMOSTRACIÓN — SIN VALIDEZ', 50, 132);
 
             // Número de factura y fecha (derecha)
-            const invoiceNumber = `FAC-${order.orderNumber.replace('ORD-', '')}`;
+            const invoiceNumber = order.invoiceNumber || `FAC-${order.orderNumber.replace('ORD-', '')}`;
             const invoiceDate = new Date(order.createdAt).toLocaleDateString('es-ES', {
                 year: 'numeric',
                 month: 'long',
