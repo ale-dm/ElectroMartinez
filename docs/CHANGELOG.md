@@ -2,6 +2,14 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (panel: tablas de productos y pedidos)
+
+- Parte de #10: productos y pedidos usan la misma tabla reutilizable (`client/src/components/admin/AdminTable.jsx`) con `@tanstack/react-table` (v8, instalada con `legacy-peer-deps`): orden al pulsar una columna (fechas e importes por valor numérico, no como texto), un buscador común y paginación de 10/25/50 filas. Se mantienen los filtros de cada pantalla, los contadores, los enlaces y acciones de cada fila y el aspecto actual.
+- Productos carga todos los registros mediante `GET /api/admin/products` (protegida con `auth` y `adminAuth`), en vez de quedarse con los 12 primeros que devolvía la ruta pública; pedidos mantiene `GET /api/order`. No se han tocado pagos, precios, cambios de estado ni permisos.
+- Estados cubiertos: carga, error con «Reintentar» sin mostrar datos internos, sin datos, búsqueda o filtros sin resultados, página recolocada al buscar/filtrar/cambiar el tamaño o borrar en la última página, y respuestas tardías ignoradas. Los datos antiguos con campos vacíos o categoría/usuario borrados no rompen la fila. En móvil las columnas se desplazan, las acciones quedan fijas a la derecha con objetivos táctiles de 44 px y el panel se apila a 320 px o girado.
+- Prueba nueva `server/__tests__/admin-products.test.js` (3/3): sin sesión responde 401, un usuario normal 403 y un administrador recibe todos los productos, también los inactivos y los que tienen la categoría borrada.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` en verde. Pruebas a mano apuntadas en `docs/planificacion/TAREAS.md` (T-14 a T-17).
+
 ## 2026-12-25 (confirmaciones con el aspecto de la tienda)
 
 - Fix #11: los cuatro avisos `window.confirm` (vaciar carrito, eliminar todos los favoritos, eliminar una reseña y recalcular descuentos) pasan a una ventana propia hecha con el `<dialog>` del navegador (`client/src/components/ConfirmDialog.jsx`), sin librería nueva. No queda ningún `window.confirm` en `client/`.
