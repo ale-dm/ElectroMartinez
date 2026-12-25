@@ -53,6 +53,24 @@ const decodeStreamText = (stream) => {
   return parts.join('');
 };
 
+const extractTextRuns = (stream) => {
+  const runs = [];
+  let font = null;
+  const re = /\/F(\d+)\s+[\d.]+\s+Tf|\[([^\]]*)\]\s*TJ/g;
+  let match;
+  while ((match = re.exec(stream)) !== null) {
+    if (match[1]) {
+      font = `/F${match[1]}`;
+    } else {
+      const text = [...match[2].matchAll(/<([0-9a-fA-F]+)>/g)]
+        .map((piece) => Buffer.from(piece[1], 'hex').toString('latin1'))
+        .join('');
+      runs.push({ font, text });
+    }
+  }
+  return runs;
+};
+
 const countPages = (buffer) => {
   const content = buffer.toString('latin1');
   return (content.match(/\/Type\s*\/Page(?!s)/g) || []).length;
@@ -85,5 +103,30 @@ describe('Factura PDF de demostración', () => {
     expect(pages).toBeGreaterThan(1);
     expect(streamsWithMark).toHaveLength(pages);
     expect(streamsWithContent).toHaveLength(pages);
+  });
+
+  test('las filas de productos y los totales usan la misma fuente en todas las páginas', async () => {
+    const pdf = await generateInvoice(buildOrder(22));
+    const pageRuns = inflateStreams(pdf).map(extractTextRuns);
+    expect(pageRuns).toHaveLength(2);
+
+    const allRuns = pageRuns.flat();
+    const productRows = allRuns.filter((run) => run.text.includes('Producto de demostraci'));
+    expect(productRows).toHaveLength(22);
+    expect(productRows.every((run) => run.font === '/F1')).toBe(true);
+
+    const totalsLabels = allRuns.filter((run) =>
+      ['Subtotal:', 'Gastos de envío:', 'Base imponible:', 'IVA (21%):'].some((label) => run.text.startsWith(label))
+    );
+    expect(totalsLabels).toHaveLength(4);
+    expect(totalsLabels.every((run) => run.font === '/F1')).toBe(true);
+
+    const longPdf = await generateInvoice(buildOrder(60));
+    const longRuns = inflateStreams(longPdf).map(extractTextRuns).flat();
+    const longTotalsLabels = longRuns.filter((run) =>
+      ['Subtotal:', 'Gastos de envío:', 'Base imponible:', 'IVA (21%):'].some((label) => run.text.startsWith(label))
+    );
+    expect(longTotalsLabels).toHaveLength(4);
+    expect(longTotalsLabels.every((run) => run.font === '/F1')).toBe(true);
   });
 });

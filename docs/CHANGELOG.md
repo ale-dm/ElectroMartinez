@@ -9,8 +9,8 @@ Cambios por fecha, lo más nuevo arriba.
 - Teléfono y WhatsApp: 616 180 340 pasa a 644 956 908 en toda la web (enlaces `tel:+34644956908` y `https://wa.me/34644956908`, corregido el 34 que faltaba en WhatsApp); los demás teléfonos inventados pasan al mismo número. Correos visibles de `@electromartinez.com` pasan a `@example.com` (también `server/make-admin.js`), sin cambiar la configuración de envío de correo.
 - Datos inventados: el IBAN de transferencia de la confirmación de pedido se marca como ficticio y no válido, con aviso de que no se debe transferir; las direcciones «Calle Principal 123, Ciudad, País» pasan a «Calle Ficticia 000, 00000 Ciudad de Ejemplo (demo)».
 - Envíos: `ShippingPolicy.jsx`, `AboutUs.jsx` y la descripción de `Home.jsx` dejan de hablar de importes en dólares o del umbral de 50; el envío es gratuito en todos los pedidos, como aplica el pago (0 €), y se quitan cargos de reenvío y costes adicionales que lo contradecían. No se toca el cálculo del pago ni los precios.
-- Prueba nueva `server/__tests__/invoice-pdf.test.js` (2/2): la factura normal lleva la marca y los datos ficticios (sin `B12345678` ni `electromartinez.com`), y la de 60 productos reparte la marca en todas sus páginas sin dejar páginas en blanco.
-- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 8 suites y 33 pruebas en verde. Probado a mano queda apuntado en `docs/planificacion/TAREAS.md` (T-22 a T-24).
+- Prueba nueva `server/__tests__/invoice-pdf.test.js` (3/3): la factura normal lleva la marca y los datos ficticios (sin `B12345678` ni `electromartinez.com`), la de 60 productos reparte la marca en todas sus páginas sin dejar páginas en blanco, y las filas y los totales usan la misma fuente en todas las páginas.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 8 suites y 34 pruebas en verde. Probado a mano queda apuntado en `docs/planificacion/TAREAS.md` (T-22 a T-24).
 
 ## 2026-12-25 (panel: menú lateral en móvil)
 

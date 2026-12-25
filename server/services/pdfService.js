@@ -252,7 +252,7 @@ const generateInvoice = (order) => {
                        .fill();
                 }
 
-                doc.fillColor(COLORS.text).fontSize(9);
+                doc.fillColor(COLORS.text).font('Helvetica').fontSize(9);
 
                 // Nombre del producto (truncado si es muy largo)
                 const productName = item.name.length > 45 ? item.name.substring(0, 42) + '...' : item.name;
@@ -318,10 +318,10 @@ const generateInvoice = (order) => {
 
                 // Cupón usado
                 if (order.coupon && order.coupon.code) {
-                    doc.fontSize(8).fillColor(COLORS.gray);
+                    doc.fontSize(8).fillColor(COLORS.gray).font('Helvetica');
                     doc.text(`Cupón: ${order.coupon.code}`, totalsX, yPos);
                     yPos += 15;
-                    doc.fontSize(10).fillColor(COLORS.text);
+                    doc.fontSize(10).fillColor(COLORS.text).font('Helvetica');
                 }
             }
 
