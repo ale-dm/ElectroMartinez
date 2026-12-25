@@ -313,7 +313,7 @@ const AdminProducts = () => {
             cell: ({ row }) => {
                 const product = row.original;
                 return (
-                    <div className='flex items-center justify-center gap-2'>
+                    <div className='flex flex-col sm:flex-row items-center justify-center gap-2'>
                         <Link
                             to={`/producto/${product?._id}`}
                             target='_blank'

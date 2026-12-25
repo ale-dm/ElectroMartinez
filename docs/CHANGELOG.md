@@ -2,6 +2,13 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (vista: buscador y acciones del panel)
+
+- Fix vista #9: en escritorio la lista de sugerencias del buscador puede ser más ancha que el campo, hasta `26rem` o el ancho del campo si es mayor, sin salirse de la pantalla (`calc(100vw - 4rem)` de tope; medido a 1280 px con sesión de administrador: campo 274 px, lista 416 px y borde derecho en 746 < 1280; a 768 px: borde derecho en 746 < 768). Los nombres usan `line-clamp-2` y se leen en dos líneas (40 px) en escritorio y móvil. En 390 y 320 px la lista mantiene el ancho del campo.
+- Fix vista #9: «Ver todos los resultados» queda fijo al pie de la lista, fuera del área desplazable de resultados, que limita su alto con `min(21rem, calc(100dvh - 12rem))`. Comprobado con `agent-browser` y un servidor simulado a 1280×800, 390×844, 320×568, 390×400 y 320×280: con 6 resultados el pie siempre queda dentro de la pantalla (por ejemplo, en 390×400 acaba en 378 < 400 y la lista interior sí se desplaza). Sin resaltado inicial; flechas recorren los 6 productos y luego «Ver todos», y Enter sin selección sigue yendo a `/shop?q=lavadora`.
+- Fix vista #10: en la tabla del panel a 390 y 320 px la columna fija «Acciones» pasa de 180 px a 60 px: cabecera con icono y «Acciones» accesible solo para lector de pantalla, botones de producto apilados y «Ver detalle» solo con icono en pedidos; el botón de ordenar ocupa solo su texto en móvil. Comprobado a 390 y 320 px: la cabecera «Nombre» se ve y se pulsa para ordenar, el botón de acción mide 44×44 y responde, y en pedidos «Pedido» ordena y la acción abre el detalle. En `sm` y escritorio se mantiene el aspecto anterior. La tabla de pedidos, que usa el mismo componente, queda igual de estrecha.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde. No hay tests en `client/` y no se ha tocado `server/`.
+
 ## 2026-12-25 (panel: fotos arrastrando)
 
 - Parte de #10: los formularios de producto, categoría y marca del panel usan el componente común `client/src/components/admin/PhotoDropzone.jsx` con `react-dropzone` (v20, instalada con `legacy-peer-deps`): se pueden soltar imágenes en la zona o elegir con el botón, ver la miniatura y quitarla antes de guardar. Producto admite hasta 5 imágenes por guardado; categoría y marca una sola.
