@@ -11,15 +11,7 @@ const cloudinary = require('cloudinary').v2;
 // @route   POST api/brand
 // @desc    Create Brand
 // @access  Private Admin
-router.post('/', auth, adminAuth, (req, res, next) => {
-    upload.single('image')(req, res, (err) => {
-        if (err) {
-            console.error('❌ Error en multer:', err.message);
-            return res.status(400).json({ error: err.message });
-        }
-        next();
-    });
-}, [
+router.post('/', auth, adminAuth, upload.single('image'), upload.handleError(1), [
     check('name', 'Name is required').trim().not().isEmpty()
 ], async (req, res) => {
     const errors = validationResult(req);
@@ -78,7 +70,7 @@ router.post('/', auth, adminAuth, (req, res, next) => {
         res.json(brand);
     } catch (error) {
         console.error('Error creando marca:', error);
-        res.status(500).send('Server Error');
+        res.status(500).json({ error: 'Error al crear la marca' });
     }
 });
 
@@ -106,16 +98,8 @@ router.get('/:brandId', brandById, (req, res) => {
 // @route   PUT api/brand/:brandId
 // @desc    Update brand
 // @access  Private Admin
-router.put('/:brandId', auth, adminAuth, (req, res, next) => {
-    upload.single('image')(req, res, (err) => {
-        if (err) {
-            console.error('❌ Error en multer:', err.message);
-            return res.status(400).json({ error: err.message });
-        }
-        next();
-    });
-}, brandById, async (req, res) => {
-    const { name, description, website, order, isActive } = req.body;
+router.put('/:brandId', auth, adminAuth, upload.single('image'), upload.handleError(1), brandById, async (req, res) => {
+    const { name, description, website, order, isActive, removeImage } = req.body;
     
     try {
         const brand = req.brand;
@@ -158,13 +142,22 @@ router.put('/:brandId', auth, adminAuth, (req, res, next) => {
                 console.error('Error subiendo imagen a Cloudinary:', uploadError);
                 return res.status(500).json({ error: 'Error al subir la imagen' });
             }
+        } else if ((removeImage === 'true' || removeImage === true) && brand.image) {
+            if (brand.image.public_id) {
+                try {
+                    await cloudinary.uploader.destroy(brand.image.public_id);
+                } catch (err) {
+                    console.error('Error eliminando imagen antigua:', err);
+                }
+            }
+            brand.image = null;
         }
 
         await brand.save();
         res.json(brand);
     } catch (error) {
         console.error('Error actualizando marca:', error);
-        res.status(500).send('Server Error');
+        res.status(500).json({ error: 'Error al actualizar la marca' });
     }
 });
 

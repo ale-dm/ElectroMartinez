@@ -1,6 +1,6 @@
 # Siguientes pasos
 
-Para quien coja el proyecto ahora: dónde está, qué toca primero y qué queda por decidir. Actualizado el 2026-12-23. Lo que ya esté hecho se borra de aquí y se apunta en el [CHANGELOG](CHANGELOG.md).
+Para quien coja el proyecto ahora: dónde está, qué toca primero y qué queda por decidir. Actualizado el 2026-12-25. Lo que ya esté hecho se borra de aquí y se apunta en el [CHANGELOG](CHANGELOG.md).
 
 ## 1. Dónde estamos
 
@@ -10,6 +10,7 @@ Para quien coja el proyecto ahora: dónde está, qué toca primero y qué queda 
 ## 2. Qué toca primero
 
 - Actualizar las dependencias del servidor (DT-01).
+- Resto de #10: aplicar la tabla común (`AdminTable`) a devoluciones, categorías, marcas, cupones y ventas.
 
 ## 3. Decisiones abiertas
 

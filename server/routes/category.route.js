@@ -11,33 +11,17 @@ const cloudinary = require('cloudinary').v2;
 // @route   POST api/category
 // @desc    Create Category
 // @access  Private Admin
-router.post('/', auth, adminAuth, (req, res, next) => {
-    console.log('\n=== POST CATEGORY - ANTES DE MULTER ===');
-    console.log('Headers:', req.headers);
-    upload.single('image')(req, res, (err) => {
-        if (err) {
-            console.error('❌ Error en multer:', err.message);
-            return res.status(400).json({ error: err.message });
-        }
-        console.log('✅ Multer procesado correctamente');
-        console.log('req.body:', req.body);
-        console.log('req.file:', req.file);
-        next();
-    });
-}, [
+router.post('/', auth, adminAuth, upload.single('image'), upload.handleError(1), [
     check('name', 'Name is required').trim().not().isEmpty()
 ], async (req, res) => {
-    console.log('\n=== POST CATEGORY - EN HANDLER ===');
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-        console.error('❌ Errores de validación:', errors.array());
         return res.status(400).json({
             error: errors.array()[0].msg
         });
     }
 
     const { name, description, parent, order, isActive } = req.body;
-    console.log('Datos extraídos:', { name, description, parent, order, isActive });
     try {
         let category = await Category.findOne({ name });
 
@@ -49,18 +33,14 @@ router.post('/', auth, adminAuth, (req, res, next) => {
 
         let imageData = null;
         if (req.file) {
-            console.log('📤 Subiendo imagen a Cloudinary...');
-            console.log('File info:', { name: req.file.originalname, size: req.file.size, mimetype: req.file.mimetype });
             // Subir imagen a Cloudinary
             const result = await new Promise((resolve, reject) => {
                 const uploadStream = cloudinary.uploader.upload_stream(
                     { folder: 'categories' },
                     (error, result) => {
                         if (error) {
-                            console.error('❌ Error subiendo a Cloudinary:', error);
                             reject(error);
                         } else {
-                            console.log('✅ Imagen subida a Cloudinary:', result.secure_url);
                             resolve(result);
                         }
                     }
@@ -72,8 +52,6 @@ router.post('/', auth, adminAuth, (req, res, next) => {
                 url: result.secure_url,
                 public_id: result.public_id
             };
-        } else {
-            console.log('ℹ️ No se recibió archivo de imagen');
         }
 
         const newCategory = new Category({ 
@@ -84,13 +62,11 @@ router.post('/', auth, adminAuth, (req, res, next) => {
             order: Number(order) || 0,
             isActive: isActive === 'true' || isActive === true
         });
-        console.log('💾 Guardando categoría:', newCategory);
         category = await newCategory.save();
-        console.log('✅ Categoría guardada exitosamente:', category._id);
         res.json(category);
     } catch (error) {
-        console.log(error);
-        res.status(500).send('Server error');
+        console.error('Error creando categoría:', error);
+        res.status(500).json({ error: 'Error al crear la categoría' });
     }
 });
 
@@ -146,28 +122,10 @@ router.get('/:categoryId', categoryById, async (req, res) => {
 // @route   PUT api/category/:categoryId
 // @desc    Update Single category
 // @access  Private Admin
-router.put('/:categoryId', auth, adminAuth, (req, res, next) => {
-    console.log('\n=== PUT CATEGORY - ANTES DE MULTER ===');
-    console.log('Headers:', req.headers);
-    console.log('Params:', req.params);
-    upload.single('image')(req, res, (err) => {
-        if (err) {
-            console.error('❌ Error en multer:', err.message);
-            return res.status(400).json({ error: err.message });
-        }
-        console.log('✅ Multer procesado correctamente');
-        console.log('req.body:', req.body);
-        console.log('req.file:', req.file);
-        next();
-    });
-}, categoryById, async (req, res) => {
+router.put('/:categoryId', auth, adminAuth, upload.single('image'), upload.handleError(1), categoryById, async (req, res) => {
     let category = req.category;
     
-    console.log('=== PUT CATEGORY DEBUG ===');
-    console.log('req.body:', req.body);
-    console.log('req.file:', req.file);
-    
-    const { name, description, parent, order, isActive } = req.body;
+    const { name, description, parent, order, isActive, removeImage } = req.body;
     
     if (name) category.name = name.trim();
     if (description !== undefined) category.description = description;
@@ -180,11 +138,8 @@ router.put('/:categoryId', auth, adminAuth, (req, res, next) => {
     try {
         // Si se sube una nueva imagen
         if (req.file) {
-            console.log('📤 Subiendo imagen a Cloudinary...');
-            console.log('File info:', { name: req.file.originalname, size: req.file.size, mimetype: req.file.mimetype });
             // Eliminar imagen antigua de Cloudinary si existe
             if (category.image && category.image.public_id) {
-                console.log('🗑️ Eliminando imagen antigua:', category.image.public_id);
                 await cloudinary.uploader.destroy(category.image.public_id);
             }
 
@@ -194,10 +149,8 @@ router.put('/:categoryId', auth, adminAuth, (req, res, next) => {
                     { folder: 'categories' },
                     (error, result) => {
                         if (error) {
-                            console.error('❌ Error subiendo a Cloudinary:', error);
                             reject(error);
                         } else {
-                            console.log('✅ Imagen subida a Cloudinary:', result.secure_url);
                             resolve(result);
                         }
                     }
@@ -209,18 +162,22 @@ router.put('/:categoryId', auth, adminAuth, (req, res, next) => {
                 url: result.secure_url,
                 public_id: result.public_id
             };
-        } else {
-            console.log('ℹ️ No se recibió nueva imagen');
+        } else if ((removeImage === 'true' || removeImage === true) && category.image) {
+            if (category.image.public_id) {
+                try {
+                    await cloudinary.uploader.destroy(category.image.public_id);
+                } catch (destroyError) {
+                    console.error('Error eliminando imagen antigua:', destroyError);
+                }
+            }
+            category.image = null;
         }
 
-        console.log('💾 Guardando cambios en categoría...');
         category = await category.save();
-        console.log('✅ Categoría actualizada exitosamente');
         res.json(category);
     } catch (error) {
-        console.error('❌ ERROR EN PUT CATEGORY:', error);
-        console.error('Stack:', error.stack);
-        res.status(500).json({ error: 'Server error', details: error.message });
+        console.error('Error actualizando categoría:', error);
+        res.status(500).json({ error: 'Error al actualizar la categoría' });
     }
 });
 

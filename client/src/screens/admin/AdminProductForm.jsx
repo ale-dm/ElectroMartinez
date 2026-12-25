@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import Breadcrumbs from '../../components/admin/Breadcrumbs';
 import Tabs from '../../components/admin/Tabs';
 import RichTextEditor from '../../components/admin/RichTextEditor';
+import PhotoDropzone from '../../components/admin/PhotoDropzone';
 import { URLDevelopment } from '../../helpers/URL';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -91,9 +92,9 @@ const AdminProductForm = () => {
 
     const [newImages, setNewImages] = useState([]);
     const [existingImages, setExistingImages] = useState([]);
-    const [imagePreviews, setImagePreviews] = useState([]);
     const [imagesToRemove, setImagesToRemove] = useState([]);
     const [loading, setLoading] = useState(false);
+    const submittingRef = useRef(false);
 
     // Estados temporales para arrays
     const [newSpec, setNewSpec] = useState({ key: '', value: '', unit: '' });
@@ -347,41 +348,19 @@ const AdminProductForm = () => {
     };
 
     // Manejo de imágenes
-    const handlePhotoChange = (e) => {
-        const files = Array.from(e.target.files);
-        if (files.length > 0) {
-            setNewImages([...newImages, ...files]);
-            
-            const newPreviews = files.map(file => ({
-                url: URL.createObjectURL(file),
-                isNew: true,
-                file
-            }));
-            setImagePreviews([...imagePreviews, ...newPreviews]);
-        }
-    };
-
     const handleRemoveExistingImage = (publicId) => {
-        setImagesToRemove([...imagesToRemove, publicId]);
-        setExistingImages(existingImages.filter(img => img.public_id !== publicId));
-    };
-
-    const handleRemoveNewImage = (index) => {
-        const newImagesArray = [...newImages];
-        const newPreviewsArray = imagePreviews.filter(p => p.isNew);
-        
-        newImagesArray.splice(index, 1);
-        newPreviewsArray.splice(index, 1);
-        
-        setNewImages(newImagesArray);
-        setImagePreviews([
-            ...existingImages.map(img => ({ ...img, isNew: false })),
-            ...newPreviewsArray
-        ]);
+        setImagesToRemove((prev) => [...prev, publicId]);
+        setExistingImages((prev) => prev.filter(img => img.public_id !== publicId));
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submittingRef.current) return;
+        if (!isEditMode && existingImages.length === 0 && newImages.length === 0) {
+            toast.error('Añade al menos una imagen del producto');
+            return;
+        }
+        submittingRef.current = true;
         setLoading(true);
 
         try {
@@ -499,6 +478,7 @@ const AdminProductForm = () => {
             toast.error(error.response?.data?.error || 'Error al guardar el producto');
         } finally {
             setLoading(false);
+            submittingRef.current = false;
         }
     };
 
@@ -1401,71 +1381,20 @@ const AdminProductForm = () => {
     {/* Imágenes del Producto */}
     <div className='border-2 border-gray-200 rounded-lg p-6'>
         <h3 className='text-lg font-bold text-secondary mb-4'>Imágenes del Producto</h3>
-        
-        {/* Imágenes existentes */}
-        {existingImages.length > 0 && (
-            <div className='mb-4'>
-                <p className='text-sm text-gray-600 mb-2'>Imágenes actuales:</p>
-                <div className='grid grid-cols-2 md:grid-cols-4 gap-3'>
-                    {existingImages.map((image) => (
-                        <div key={image.public_id} className='relative group'>
-                            <img
-                                src={image.url}
-                                alt='Producto'
-                                className='w-full h-32 object-cover rounded-lg border-2 border-gray-300'
-                            />
-                            <button
-                                type='button'
-                                onClick={() => handleRemoveExistingImage(image.public_id)}
-                                className='absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity'
-                            >
-                                <span className='material-symbols-outlined text-sm'>close</span>
-                            </button>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        )}
 
-        {/* Nuevas imágenes */}
-        {imagePreviews.filter(p => p.isNew).length > 0 && (
-            <div className='mb-4'>
-                <p className='text-sm text-gray-600 mb-2'>Nuevas imágenes a subir:</p>
-                <div className='grid grid-cols-2 md:grid-cols-4 gap-3'>
-                    {imagePreviews.filter(p => p.isNew).map((preview, index) => (
-                        <div key={index} className='relative group'>
-                            <img
-                                src={preview.url}
-                                alt={`Nueva ${index + 1}`}
-                                className='w-full h-32 object-cover rounded-lg border-2 border-green-300'
-                            />
-                            <button
-                                type='button'
-                                onClick={() => handleRemoveNewImage(index)}
-                                className='absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity'
-                            >
-                                <span className='material-symbols-outlined text-sm'>close</span>
-                            </button>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        )}
-        
-        {/* Input para agregar imágenes */}
-        <div>
-            <input
-                type='file'
-                accept='image/*'
-                multiple
-                onChange={handlePhotoChange}
-                required={!isEditMode && existingImages.length === 0 && newImages.length === 0}
-                className='w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-            />
-            <p className='text-sm text-gray-500 mt-2'>
-                Puedes seleccionar múltiples imágenes. Formatos: JPG, PNG, GIF, WEBP (máx. 5MB cada una)
-            </p>
-        </div>
+        <PhotoDropzone
+            multiple
+            maxFiles={5}
+            files={newImages}
+            onFilesChange={setNewImages}
+            existingImages={existingImages.map((image) => ({
+                id: image.public_id,
+                url: image.url,
+                alt: 'Imagen del producto'
+            }))}
+            onRemoveExisting={handleRemoveExistingImage}
+            hint='Formatos: JPG, PNG, GIF o WEBP. Máximo 5 MB por imagen y hasta 5 imágenes por guardado.'
+        />
     </div>
 
     {/* Video */}
