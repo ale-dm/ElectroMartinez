@@ -56,7 +56,7 @@ const Home = () => {
         <>
             <SEO 
                 title="Inicio - ElectroMartinez"
-                description="Descubre los mejores electrodomésticos: lavadoras, frigoríficos, televisores y más. Envío gratis en pedidos superiores a 50€."
+                description="Descubre los mejores electrodomésticos: lavadoras, frigoríficos, televisores y más. Envío gratis en todos los pedidos."
                 keywords="electrodomésticos, lavadoras, frigoríficos, televisores, electrónica, ofertas"
             />
             {/* Hero Banner */}

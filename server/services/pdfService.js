@@ -1,15 +1,15 @@
 const PDFDocument = require('pdfkit');
 
-// Información de la empresa
+// Información de la empresa (datos ficticios: es una demostración)
 const COMPANY_INFO = {
-    name: 'ElectroMartínez S.L.',
-    cif: 'B12345678',
-    address: 'Calle Ejemplo, 123',
-    city: '28001 Madrid',
+    name: 'ElectroMartínez Demo S.L.',
+    cif: 'DEMO-FICTICIO-0000',
+    address: 'Calle Ficticia 000 (dirección ficticia)',
+    city: '00000 Ciudad de Ejemplo',
     country: 'España',
-    phone: '+34 900 123 456',
-    email: 'info@electromartinez.com',
-    web: 'www.electromartinez.com'
+    phone: '644 956 908',
+    email: 'info@example.com',
+    web: 'www.example.com'
 };
 
 // Colores
@@ -26,20 +26,105 @@ const COLORS = {
  * @param {Object} order - Pedido con todos los datos
  * @returns {Promise<Buffer>} - Buffer del PDF generado
  */
+const DEMO_BANNER_TEXT = 'DEMOSTRACIÓN — SIN VALIDEZ · Documento de ejemplo, no es una factura real';
+const CONTENT_BOTTOM = 720;
+const ROW_HEIGHT = 25;
+const TABLE_HEADERS = ['Producto', 'Cant.', 'Precio Unit.', 'Total'];
+const COL_WIDTHS = [250, 50, 90, 90];
+const COL_X = [50, 300, 360, 455];
+
+const drawPageFooter = (doc) => {
+    const footerY = 733;
+    doc.moveTo(50, footerY)
+       .lineTo(545, footerY)
+       .strokeColor(COLORS.gray)
+       .lineWidth(0.5)
+       .stroke();
+
+    doc.fontSize(9)
+       .fillColor('#c0392b')
+       .font('Helvetica-Bold')
+       .text(DEMO_BANNER_TEXT, 50, footerY + 6, { align: 'center', width: 495 });
+
+    doc.fontSize(7)
+       .fillColor(COLORS.gray)
+       .font('Helvetica')
+       .text(
+           `${COMPANY_INFO.name} | CIF: ${COMPANY_INFO.cif} | ${COMPANY_INFO.address}, ${COMPANY_INFO.city}`,
+           50, footerY + 20,
+           { align: 'center', width: 495 }
+       )
+       .text(
+           `Tel: ${COMPANY_INFO.phone} | Email: ${COMPANY_INFO.email} | ${COMPANY_INFO.web}`,
+           50, footerY + 31,
+           { align: 'center', width: 495 }
+       );
+};
+
+const drawTableHeader = (doc, top) => {
+    doc.rect(50, top, 495, 25)
+       .fillColor(COLORS.primary)
+       .fill();
+
+    doc.fillColor('#ffffff')
+       .fontSize(10)
+       .font('Helvetica-Bold');
+
+    TABLE_HEADERS.forEach((header, i) => {
+        doc.text(header, COL_X[i] + 5, top + 8, {
+            width: COL_WIDTHS[i] - 10,
+            align: i > 0 ? 'right' : 'left'
+        });
+    });
+};
+
+const drawContinuationHeader = (doc, invoiceNumber, withTableHeader) => {
+    doc.fontSize(12)
+       .fillColor(COLORS.primary)
+       .font('Helvetica-Bold')
+       .text('FACTURA (continuación)', 50, 50);
+
+    doc.fontSize(9)
+       .fillColor('#c0392b')
+       .font('Helvetica-Bold')
+       .text('DEMOSTRACIÓN — SIN VALIDEZ', 50, 66);
+
+    doc.fontSize(9)
+       .fillColor(COLORS.text)
+       .font('Helvetica')
+       .text(`Nº: ${invoiceNumber}`, 400, 50, { align: 'right' });
+
+    doc.moveTo(50, 82)
+       .lineTo(545, 82)
+       .strokeColor(COLORS.secondary)
+       .lineWidth(2)
+       .stroke();
+
+    if (!withTableHeader) return 92;
+
+    drawTableHeader(doc, 92);
+    return 92 + 25;
+};
+
+/**
+ * Genera una factura PDF de demostración para un pedido (sin validez)
+ * @param {Object} order - Pedido con todos los datos
+ * @returns {Promise<Buffer>} - Buffer del PDF generado
+ */
 const generateInvoice = (order) => {
     return new Promise((resolve, reject) => {
         try {
-            const doc = new PDFDocument({ 
-                size: 'A4', 
+            const doc = new PDFDocument({
+                size: 'A4',
                 margin: 50,
                 info: {
-                    Title: `Factura ${order.orderNumber}`,
+                    Title: `Factura de demostración ${order.orderNumber}`,
                     Author: COMPANY_INFO.name,
-                    Subject: `Factura del pedido ${order.orderNumber}`,
-                    Creator: 'ElectroMartínez'
+                    Subject: `Factura de demostración del pedido ${order.orderNumber} (sin validez)`,
+                    Creator: 'ElectroMartínez (demostración)'
                 }
             });
-            
+
             const buffers = [];
             doc.on('data', buffers.push.bind(buffers));
             doc.on('end', () => {
@@ -48,14 +133,17 @@ const generateInvoice = (order) => {
             });
             doc.on('error', reject);
 
+            // Marca de demostración en todas las páginas
+            doc.on('pageAdded', () => drawPageFooter(doc));
+            drawPageFooter(doc);
+
             // === CABECERA ===
-            // Logo (texto estilizado como alternativa)
             doc.fontSize(24)
                .fillColor(COLORS.primary)
                .font('Helvetica-Bold')
                .text('⚡ ElectroMartínez', 50, 50);
-            
-            // Datos de la empresa
+
+            // Datos de la empresa (ficticios)
             doc.fontSize(9)
                .fillColor(COLORS.gray)
                .font('Helvetica')
@@ -63,6 +151,11 @@ const generateInvoice = (order) => {
                .text(`CIF: ${COMPANY_INFO.cif}`, 50, 92)
                .text(COMPANY_INFO.address, 50, 104)
                .text(COMPANY_INFO.city, 50, 116);
+
+            doc.fontSize(9)
+               .fillColor('#c0392b')
+               .font('Helvetica-Bold')
+               .text('DEMOSTRACIÓN — SIN VALIDEZ', 50, 132);
 
             // Número de factura y fecha (derecha)
             const invoiceNumber = `FAC-${order.orderNumber.replace('ORD-', '')}`;
@@ -76,7 +169,7 @@ const generateInvoice = (order) => {
                .fillColor(COLORS.secondary)
                .font('Helvetica-Bold')
                .text('FACTURA', 400, 50, { align: 'right' });
-            
+
             doc.fontSize(10)
                .fillColor(COLORS.text)
                .font('Helvetica')
@@ -109,16 +202,16 @@ const generateInvoice = (order) => {
                .text(`Email: ${shipping.email}`, 50, 260);
 
             // Estado de pago
-            const paymentStatusText = order.paymentStatus === 'pagado' ? 'PAGADO' : 
-                                      order.paymentStatus === 'pendiente' ? 'PENDIENTE' : 
+            const paymentStatusText = order.paymentStatus === 'pagado' ? 'PAGADO' :
+                                      order.paymentStatus === 'pendiente' ? 'PENDIENTE' :
                                       order.paymentStatus.toUpperCase();
             const paymentStatusColor = order.paymentStatus === 'pagado' ? '#28a745' : '#dc3545';
-            
+
             doc.fontSize(12)
                .fillColor(COLORS.primary)
                .font('Helvetica-Bold')
                .text('ESTADO:', 400, 165);
-            
+
             doc.fontSize(14)
                .fillColor(paymentStatusColor)
                .font('Helvetica-Bold')
@@ -131,9 +224,9 @@ const generateInvoice = (order) => {
                 'stripe': 'Pago con tarjeta',
                 'revolut_pay': 'Revolut Pay',
                 'transferencia': 'Transferencia bancaria',
-                'contrareembolso': 'Contrareembolso'
+                'contrareembolso': 'Contra reembolso'
             };
-            
+
             doc.fontSize(10)
                .fillColor(COLORS.text)
                .font('Helvetica')
@@ -141,66 +234,50 @@ const generateInvoice = (order) => {
 
             // === TABLA DE PRODUCTOS ===
             const tableTop = 300;
-            const tableHeaders = ['Producto', 'Cant.', 'Precio Unit.', 'Total'];
-            const colWidths = [250, 50, 90, 90];
-            const colX = [50, 300, 360, 455];
+            drawTableHeader(doc, tableTop);
 
-            // Cabecera de tabla
-            doc.rect(50, tableTop, 495, 25)
-               .fillColor(COLORS.primary)
-               .fill();
-
-            doc.fillColor('#ffffff')
-               .fontSize(10)
-               .font('Helvetica-Bold');
-
-            tableHeaders.forEach((header, i) => {
-                doc.text(header, colX[i] + 5, tableTop + 8, { 
-                    width: colWidths[i] - 10,
-                    align: i > 0 ? 'right' : 'left'
-                });
-            });
-
-            // Filas de productos
             let yPos = tableTop + 25;
             doc.fillColor(COLORS.text).font('Helvetica');
 
             order.items.forEach((item, index) => {
-                const rowHeight = 25;
-                
+                if (yPos + ROW_HEIGHT > CONTENT_BOTTOM) {
+                    doc.addPage();
+                    yPos = drawContinuationHeader(doc, invoiceNumber, true);
+                }
+
                 // Fondo alternado
                 if (index % 2 === 0) {
-                    doc.rect(50, yPos, 495, rowHeight)
+                    doc.rect(50, yPos, 495, ROW_HEIGHT)
                        .fillColor(COLORS.lightGray)
                        .fill();
                 }
 
-                doc.fillColor(COLORS.text).fontSize(9);
+                doc.fillColor(COLORS.text).font('Helvetica').fontSize(9);
 
                 // Nombre del producto (truncado si es muy largo)
                 const productName = item.name.length > 45 ? item.name.substring(0, 42) + '...' : item.name;
-                doc.text(productName, colX[0] + 5, yPos + 8, { width: colWidths[0] - 10 });
-                
+                doc.text(productName, COL_X[0] + 5, yPos + 8, { width: COL_WIDTHS[0] - 10 });
+
                 // Cantidad
-                doc.text(item.quantity.toString(), colX[1] + 5, yPos + 8, { 
-                    width: colWidths[1] - 10, 
-                    align: 'right' 
-                });
-                
-                // Precio unitario
-                doc.text(`${item.price.toFixed(2)}€`, colX[2] + 5, yPos + 8, { 
-                    width: colWidths[2] - 10, 
-                    align: 'right' 
-                });
-                
-                // Total línea
-                const lineTotal = item.price * item.quantity;
-                doc.text(`${lineTotal.toFixed(2)}€`, colX[3] + 5, yPos + 8, { 
-                    width: colWidths[3] - 10, 
-                    align: 'right' 
+                doc.text(item.quantity.toString(), COL_X[1] + 5, yPos + 8, {
+                    width: COL_WIDTHS[1] - 10,
+                    align: 'right'
                 });
 
-                yPos += rowHeight;
+                // Precio unitario
+                doc.text(`${item.price.toFixed(2)}€`, COL_X[2] + 5, yPos + 8, {
+                    width: COL_WIDTHS[2] - 10,
+                    align: 'right'
+                });
+
+                // Total línea
+                const lineTotal = item.price * item.quantity;
+                doc.text(`${lineTotal.toFixed(2)}€`, COL_X[3] + 5, yPos + 8, {
+                    width: COL_WIDTHS[3] - 10,
+                    align: 'right'
+                });
+
+                yPos += ROW_HEIGHT;
             });
 
             // Línea final de tabla
@@ -211,12 +288,22 @@ const generateInvoice = (order) => {
                .stroke();
 
             // === TOTALES ===
+            const hasDiscount = order.discountAmount > 0;
+            const hasCoupon = hasDiscount && order.coupon && order.coupon.code;
+            const totalsNeeded = 20 + 18 + (hasDiscount ? 18 + (hasCoupon ? 15 : 0) : 0) + 18 + 18 + 25 + 30;
+
+            if (yPos + totalsNeeded > CONTENT_BOTTOM) {
+                doc.addPage();
+                drawContinuationHeader(doc, invoiceNumber, false);
+                yPos = 95;
+            }
+
             yPos += 20;
             const totalsX = 360;
             const valuesX = 455;
 
             // Subtotal
-            doc.fontSize(10).font('Helvetica');
+            doc.fontSize(10).fillColor(COLORS.text).font('Helvetica');
             doc.text('Subtotal:', totalsX, yPos);
             doc.text(`${order.itemsPrice.toFixed(2)}€`, valuesX, yPos, { align: 'right', width: 90 });
             yPos += 18;
@@ -228,13 +315,13 @@ const generateInvoice = (order) => {
                 doc.text(`-${order.discountAmount.toFixed(2)}€`, valuesX, yPos, { align: 'right', width: 90 });
                 yPos += 18;
                 doc.fillColor(COLORS.text);
-                
+
                 // Cupón usado
                 if (order.coupon && order.coupon.code) {
-                    doc.fontSize(8).fillColor(COLORS.gray);
+                    doc.fontSize(8).fillColor(COLORS.gray).font('Helvetica');
                     doc.text(`Cupón: ${order.coupon.code}`, totalsX, yPos);
                     yPos += 15;
-                    doc.fontSize(10).fillColor(COLORS.text);
+                    doc.fontSize(10).fillColor(COLORS.text).font('Helvetica');
                 }
             }
 
@@ -265,34 +352,6 @@ const generateInvoice = (order) => {
                .font('Helvetica-Bold')
                .text('TOTAL:', totalsX, yPos + 3)
                .text(`${order.totalPrice.toFixed(2)}€`, valuesX, yPos + 3, { align: 'right', width: 90 });
-
-            // === PIE DE PÁGINA ===
-            const footerY = 750;
-            
-            doc.moveTo(50, footerY)
-               .lineTo(545, footerY)
-               .strokeColor(COLORS.gray)
-               .lineWidth(0.5)
-               .stroke();
-
-            doc.fontSize(8)
-               .fillColor(COLORS.gray)
-               .font('Helvetica')
-               .text(
-                   `${COMPANY_INFO.name} | CIF: ${COMPANY_INFO.cif} | ${COMPANY_INFO.address}, ${COMPANY_INFO.city}`,
-                   50, footerY + 10,
-                   { align: 'center', width: 495 }
-               )
-               .text(
-                   `Tel: ${COMPANY_INFO.phone} | Email: ${COMPANY_INFO.email} | ${COMPANY_INFO.web}`,
-                   50, footerY + 22,
-                   { align: 'center', width: 495 }
-               )
-               .text(
-                   'Gracias por su confianza',
-                   50, footerY + 40,
-                   { align: 'center', width: 495 }
-               );
 
             // Finalizar documento
             doc.end();
@@ -370,10 +429,10 @@ const generateReturnLabel = (returnRequest) => {
 
             doc.fontSize(11)
                .font('Helvetica')
-               .text('ElectroMartínez - Devoluciones', 70, doc.y + 15)
-               .text('Polígono Industrial Norte, Nave 23', 70, doc.y + 5)
-               .text('28850 Torrejón de Ardoz, Madrid', 70, doc.y + 5)
-               .text('España', 70, doc.y + 5);
+               .text('ElectroMartínez Demo - Devoluciones', 70, doc.y + 15)
+               .text('Calle Ficticia 000 (dirección ficticia)', 70, doc.y + 5)
+               .text('00000 Ciudad de Ejemplo', 70, doc.y + 5)
+               .text('España (demostración)', 70, doc.y + 5);
 
             doc.moveDown(4);
 
@@ -413,7 +472,7 @@ const generateReturnLabel = (returnRequest) => {
                .font('Helvetica')
                .text(
                    `Fecha de solicitud: ${new Date(returnRequest.createdAt).toLocaleDateString('es-ES')} | ` +
-                   `Pedido original: ${returnRequest.order?.orderNumber || 'N/A'}`,
+                   `Pedido original: ${returnRequest.order?.orderNumber || 'N/A'} | Documento de demostración sin validez`,
                    50, 750,
                    { align: 'center', width: 495 }
                );

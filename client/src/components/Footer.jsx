@@ -56,7 +56,7 @@ const Footer = () => {
                                 <FaTwitter size={20} />
                             </a>
                             <a 
-                                href="https://wa.me/616180340" 
+                                href="https://wa.me/34644956908" 
                                 target="_blank" 
                                 rel="noopener noreferrer"
                                 className="hover:text-primary transition-colors"
@@ -138,16 +138,16 @@ const Footer = () => {
                             <li className="flex items-center text-sm">
                                 <FaPhone className="mr-2 flex-shrink-0 text-primary" />
                                 <div>
-                                    <a href="tel:+34616180340" className="hover:text-primary transition-colors block font-semibold">
-                                        616 180 340
+                                    <a href="tel:+34644956908" className="hover:text-primary transition-colors block font-semibold">
+                                        644 956 908
                                     </a>
                                     <span className="text-xs text-gray-400">Cristian Martinez</span>
                                 </div>
                             </li>
                             <li className="flex items-center text-sm">
                                 <FaEnvelope className="mr-2 flex-shrink-0 text-primary" />
-                                <a href="mailto:info@electromartinez.com" className="hover:text-primary transition-colors">
-                                    info@electromartinez.com
+                                <a href="mailto:info@example.com" className="hover:text-primary transition-colors">
+                                    info@example.com
                                 </a>
                             </li>
                             <li className="flex items-start text-sm">

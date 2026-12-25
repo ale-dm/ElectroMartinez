@@ -11,7 +11,7 @@ const makeAdmin = async () => {
         console.log('✅ Conectado a MongoDB');
 
         // Buscar el usuario por email
-        const email = 'admin@electromartinez.com';
+        const email = 'admin@example.com';
         const user = await User.findOne({ email });
 
         if (!user) {

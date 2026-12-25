@@ -76,8 +76,8 @@ const ReturnPolicy = () => {
                             </p>
                             <ol className="list-decimal pl-6 text-gray-700 mb-4 space-y-3">
                                 <li>
-                                    <strong>Contacte con nosotros:</strong> Envíe un correo a devoluciones@electromartinez.com 
-                                    o llame al +123 456 7890 con su número de pedido y motivo de devolución.
+                                    <strong>Contacte con nosotros:</strong> Envíe un correo a devoluciones@example.com 
+                                    o llame al 644 956 908 con su número de pedido y motivo de devolución.
                                 </li>
                                 <li>
                                     <strong>Autorización:</strong> Recibirá un número de autorización de devolución (RMA) 
@@ -207,8 +207,8 @@ const ReturnPolicy = () => {
                                 Para cualquier consulta sobre devoluciones y reembolsos:
                             </p>
                             <ul className="list-none pl-0 text-gray-700 space-y-2">
-                                <li>• Correo electrónico: devoluciones@electromartinez.com</li>
-                                <li>• Teléfono: +123 456 7890</li>
+                                <li>• Correo electrónico: devoluciones@example.com</li>
+                                <li>• Teléfono: 644 956 908</li>
                                 <li>• Horario: Lunes a Viernes, 9:00 - 18:00</li>
                             </ul>
                         </section>
