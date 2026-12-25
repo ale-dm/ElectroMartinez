@@ -6,6 +6,7 @@ import { URLDevelopment } from '../../helpers/URL';
 
 const MAX_SUGGESTIONS = 6;
 const DEBOUNCE_MS = 300;
+const NO_SELECTION = '__sin_seleccion__';
 
 const formatPrice = (value) => {
   const amount = Number(value);
@@ -24,13 +25,20 @@ const readRecentSearches = () => {
 const SearchBar = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
+  const [selectedValue, setSelectedValue] = useState(NO_SELECTION);
   const [searchState, setSearchState] = useState({ query: '', results: [], status: 'idle' });
   const [recentSearches, setRecentSearches] = useState([]);
   const navigate = useNavigate();
   const location = useLocation();
   const searchRef = useRef(null);
+  const selectionSeed = useRef(0);
 
   const trimmed = searchTerm.trim();
+
+  const resetSelection = () => {
+    selectionSeed.current += 1;
+    setSelectedValue(`${NO_SELECTION}_${selectionSeed.current}`);
+  };
 
   useEffect(() => {
     setRecentSearches(readRecentSearches());
@@ -38,7 +46,18 @@ const SearchBar = () => {
 
   useEffect(() => {
     setIsOpen(false);
+    resetSelection();
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    resetSelection();
+  }, [trimmed]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      resetSelection();
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -154,6 +173,14 @@ const SearchBar = () => {
       <Command
         label='Buscar productos'
         shouldFilter={false}
+        value={selectedValue}
+        onValueChange={(value) => {
+          if (value) {
+            setSelectedValue(value);
+          } else {
+            resetSelection();
+          }
+        }}
         onKeyDown={handleCommandKeyDown}
         className='w-full'
       >
@@ -165,6 +192,7 @@ const SearchBar = () => {
               value={searchTerm}
               onValueChange={(value) => {
                 setSearchTerm(value);
+                resetSelection();
                 setIsOpen(true);
               }}
               onFocus={() => setIsOpen(true)}

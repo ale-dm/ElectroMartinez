@@ -158,7 +158,7 @@ describe('GET /api/product/search', () => {
       .query({ search: 'Horno de prueba' })
       .expect(200);
 
-    expect(all.body.length).toBeGreaterThan(6);
+    expect(all.body).toHaveLength(8);
   });
 
   test('rechaza límites no válidos', async () => {
@@ -177,6 +177,42 @@ describe('GET /api/product/search', () => {
       .expect(400);
 
     expect(repeated.body).toHaveProperty('error');
+  });
+
+  test('no devuelve productos inactivos y sí los antiguos sin isActive', async () => {
+    const category = await Category.findOne({ name: 'Lavadoras' });
+
+    await Product.create({
+      name: 'Producto zanahoria inactivo',
+      description: 'No debe salir en la búsqueda',
+      price: 10,
+      category: category._id,
+      isActive: false
+    });
+    await Product.create({
+      name: 'Producto zanahoria activo',
+      description: 'Debe salir en la búsqueda',
+      price: 20,
+      category: category._id
+    });
+    await Product.collection.insertOne({
+      name: 'Producto zanahoria antiguo',
+      description: 'Sin campo isActive guardado',
+      price: 30,
+      category: category._id
+    });
+
+    const response = await request(app)
+      .get('/api/product/search')
+      .query({ search: 'zanahoria' })
+      .expect(200);
+
+    const names = response.body.map((product) => product.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['Producto zanahoria activo', 'Producto zanahoria antiguo'])
+    );
+    expect(names).toHaveLength(2);
+    expect(names).not.toContain('Producto zanahoria inactivo');
   });
 
   test('devuelve el precio final con descuento calculado por el servidor', async () => {

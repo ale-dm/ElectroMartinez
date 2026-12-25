@@ -182,7 +182,7 @@ router.get('/search', async (req, res) => {
         return res.status(400).json({ error: 'El parámetro de búsqueda no es válido' });
     }
 
-    let maxResults = MAX_SEARCH_RESULTS;
+    let maxResults = null;
     if (limit !== undefined) {
         if (typeof limit !== 'string' || !/^\d+$/.test(limit)) {
             return res.status(400).json({ error: 'El límite de búsqueda no es válido' });
@@ -209,6 +209,7 @@ router.get('/search', async (req, res) => {
         const categoryIds = categories.map((category) => category._id);
 
         const query = {
+            isActive: { $ne: false },
             $or: [
                 { name: searchRegex },
                 { brand: searchRegex },
@@ -216,10 +217,15 @@ router.get('/search', async (req, res) => {
             ]
         };
 
-        const products = await Product.find(query)
+        let productsQuery = Product.find(query)
             .select('-photo')
-            .populate('category')
-            .limit(maxResults);
+            .populate('category');
+
+        if (maxResults !== null) {
+            productsQuery = productsQuery.limit(maxResults);
+        }
+
+        const products = await productsQuery;
 
         res.json(products);
     } catch (error) {
