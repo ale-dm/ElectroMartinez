@@ -6,7 +6,16 @@ const adminAuth = require('../middleware/adminAuth');
 const upload = require('../middleware/upload');
 const cloudinary = require('../config/cloudinary');
 const productById = require('../middleware/productById');
+const { applyProductPricing } = require('../services/pricingService');
 const _ = require('lodash');
+
+const withCurrentPricing = (products) => {
+    const now = new Date();
+    if (Array.isArray(products)) {
+        return products.map((product) => applyProductPricing(product, now));
+    }
+    return applyProductPricing(products, now);
+};
 
 // @route   GET api/product/list
 // @desc    Get a list of products with filter options
@@ -22,7 +31,7 @@ router.get('/list', async (req, res) => {
             .sort([[sortBy, order]])
             .limit(limit)
             .exec();
-        res.json(products);
+        res.json(withCurrentPricing(products));
     } catch (error) {
         console.log(error);
         res.status(500).send('Invalid querys');
@@ -39,7 +48,7 @@ router.get('/featured', async (req, res) => {
             .sort([['createdAt', 'desc']])
             .limit(8)
             .exec();
-        res.json(products);
+        res.json(withCurrentPricing(products));
     } catch (error) {
         console.log(error);
         res.status(500).send('Error al obtener productos destacados');
@@ -78,7 +87,7 @@ router.get('/by-category/:slug', async (req, res) => {
         res.json({
             category: category,
             subcategories: subcategories,
-            products: products
+            products: withCurrentPricing(products)
         });
     } catch (error) {
         console.error('Error al obtener productos por categoría:', error);
@@ -135,7 +144,7 @@ router.post('/filter', async (req, res) => {
             .sort([[sortBy, order]])
             .skip(skip)
             .limit(limit);
-        res.json(products);
+        res.json(withCurrentPricing(products));
     } catch (error) {
         console.log(error);
         res.status(500).send('Products not found');
@@ -227,7 +236,7 @@ router.get('/search', async (req, res) => {
 
         const products = await productsQuery;
 
-        res.json(products);
+        res.json(withCurrentPricing(products));
     } catch (error) {
         console.error('Error al buscar productos:', error);
         res.status(500).json({ error: 'Error al buscar productos' });
@@ -373,7 +382,7 @@ router.post('/', auth, adminAuth, upload.array('images', 5), upload.handleError(
         });
 
         await product.save();
-        res.json({ message: 'Product Created Successfully', product });
+        res.json({ message: 'Product Created Successfully', product: withCurrentPricing(product) });
     } catch (error) {
         console.error('Error creating product:', error);
         console.error('Error details:', error.message);
@@ -467,7 +476,7 @@ router.get('/recommendations', auth, async (req, res) => {
             recommendations = [...recommendations, ...popular];
         }
 
-        res.json(recommendations);
+        res.json(withCurrentPricing(recommendations));
     } catch (error) {
         console.error('Error getting recommendations:', error);
         res.status(500).json({ error: 'Server error' });
@@ -494,7 +503,7 @@ router.get('/recently-viewed', auth, async (req, res) => {
             .map(v => v.product)
             .filter(p => p && p.isActive);
 
-        res.json(products);
+        res.json(withCurrentPricing(products));
     } catch (error) {
         console.error('Error getting recently viewed:', error);
         res.status(500).json({ error: 'Server error' });
@@ -673,7 +682,7 @@ router.put('/:productId', auth, adminAuth, productById, upload.array('images', 5
         }
 
         let productDetails = await product.save();
-        res.json(productDetails);
+        res.json(withCurrentPricing(productDetails));
     } catch (error) {
         console.error('Error updating product:', error);
         console.error('Error details:', error.message);

@@ -11,7 +11,7 @@ Para quien coja el proyecto ahora: dónde está, qué toca primero y qué queda 
 
 - Actualizar las dependencias del servidor (DT-01).
 - Resto de #10: aplicar la tabla común (`AdminTable`) a devoluciones, categorías, marcas, cupones y ventas.
-- Rework de pagos (demostración, Stripe en modo de prueba, #44): #42 ya está hecho; siguen #38, #39, #45, #40, #29 y #41.
+- Rework de pagos (demostración, Stripe en modo de prueba, #44): #42 y #38 ya están hechos; siguen #39, #45, #40, #29 y #41.
 
 ## 3. Decisiones abiertas
 

@@ -9,22 +9,61 @@ const auth = require('../middleware/auth');
 const adminAuth = require('../middleware/adminAuth');
 const { sendEmail, sendEmailWithAttachment, orderConfirmationEmail, orderStatusEmail, invoiceEmail } = require('../services/emailService');
 const { generateInvoice } = require('../services/pdfService');
+const {
+    STRIPE_MINIMUM_CENTS,
+    PricingError,
+    matchesExpectedTotal,
+    resolveCartQuote
+} = require('../services/pricingService');
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+
+// @route   POST /api/order/quote
+// @desc    Calcular el desglose de precios, descuentos, IVA y total desde la base de datos
+// @access  Public
+router.post('/quote', async (req, res) => {
+    try {
+        const { items, couponCode } = req.body || {};
+        const { breakdown } = await resolveCartQuote({ items, couponCode });
+        res.json(breakdown);
+    } catch (error) {
+        if (error instanceof PricingError) {
+            return res.status(error.status).json({
+                ...(error.code ? { code: error.code } : {}),
+                msg: error.message
+            });
+        }
+        console.error('Error al calcular el total:', error);
+        res.status(500).json({ msg: 'Error al calcular el total' });
+    }
+});
 
 // @route   POST /api/order/create-payment-intent
 // @desc    Crear payment intent de Stripe
 // @access  Private
 router.post('/create-payment-intent', auth, async (req, res) => {
     try {
-        const { amount } = req.body;
+        const { items, couponCode, expectedTotal } = req.body || {};
+        const { breakdown } = await resolveCartQuote({ items, couponCode });
 
-        if (!amount || amount <= 0) {
-            return res.status(400).json({ msg: 'Monto inválido' });
+        if (!matchesExpectedTotal(expectedTotal, breakdown)) {
+            return res.status(409).json({
+                code: 'TOTAL_CHANGED',
+                msg: 'Los precios o el total han cambiado. Revisa el resumen antes de pagar.',
+                breakdown
+            });
         }
 
-        // Crear payment intent en Stripe
+        if (breakdown.totalCents < STRIPE_MINIMUM_CENTS) {
+            return res.status(400).json({
+                code: 'BELOW_STRIPE_MINIMUM',
+                msg: `El importe total (${breakdown.totalPrice.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€). Revisa el cupón o elige otro método de pago.`,
+                breakdown
+            });
+        }
+
+        // Crear payment intent en Stripe con el importe calculado por el servidor
         const paymentIntent = await stripe.paymentIntents.create({
-            amount: Math.round(amount * 100), // Convertir a centavos
+            amount: breakdown.totalCents,
             currency: 'eur',
             automatic_payment_methods: {
                 enabled: true,
@@ -35,9 +74,19 @@ router.post('/create-payment-intent', auth, async (req, res) => {
         });
 
         res.json({
-            clientSecret: paymentIntent.client_secret
+            clientSecret: paymentIntent.client_secret,
+            paymentIntentId: paymentIntent.id,
+            amount: breakdown.totalCents,
+            totalPrice: breakdown.totalPrice,
+            breakdown
         });
     } catch (error) {
+        if (error instanceof PricingError) {
+            return res.status(error.status).json({
+                ...(error.code ? { code: error.code } : {}),
+                msg: error.message
+            });
+        }
         console.error('Error al crear payment intent:', error);
         res.status(500).json({ msg: 'Error al procesar el pago' });
     }
@@ -48,88 +97,52 @@ router.post('/create-payment-intent', auth, async (req, res) => {
 // @access  Private
 router.post('/', auth, async (req, res) => {
     try {
-        const { items, shippingAddress, paymentMethod, stripePaymentMethodId, couponCode } = req.body;
+        const { items, shippingAddress, paymentMethod, stripePaymentMethodId, couponCode, expectedTotal } = req.body || {};
 
-        if (!items || items.length === 0) {
-            return res.status(400).json({ msg: 'No hay productos en el pedido' });
-        }
+        const { breakdown, items: resolvedItems, coupon } = await resolveCartQuote({ items, couponCode });
 
-        // Calcular precios
-        let itemsPrice = 0;
-        const orderItems = [];
-
-        // Verificar stock y calcular precio
-        for (const item of items) {
-            const product = await Product.findById(item.product);
-            
-            if (!product) {
-                return res.status(404).json({ msg: `Producto ${item.name} no encontrado` });
-            }
-
-            if (product.quantity < item.quantity) {
-                return res.status(400).json({
-                    msg: `Stock insuficiente para ${product.name}. Disponible: ${product.quantity}`
-                });
-            }
-
-            const unitPrice = product.price;
-            itemsPrice += unitPrice * item.quantity;
-
-            orderItems.push({
-                product: product._id,
-                name: product.name,
-                quantity: item.quantity,
-                price: unitPrice,
-                image: product.images && product.images.length > 0 ? product.images[0].url : null
+        if (!matchesExpectedTotal(expectedTotal, breakdown)) {
+            return res.status(409).json({
+                code: 'TOTAL_CHANGED',
+                msg: 'Los precios o el total han cambiado. Revisa el resumen antes de pagar.',
+                breakdown
             });
         }
 
-        // Validar y aplicar cupón si existe
-        let couponData = null;
-        let discountAmount = 0;
+        const lineByProduct = new Map(breakdown.lines.map((line) => [line.product, line]));
 
-        if (couponCode) {
-            const coupon = await Coupon.findOne({ code: couponCode.toUpperCase() });
-            
-            if (coupon) {
-                const validation = coupon.isValid();
-                if (validation.valid) {
-                    const discountResult = coupon.calculateDiscount(itemsPrice);
-                    if (discountResult.applicable) {
-                        discountAmount = discountResult.discount;
-                        couponData = {
-                            code: coupon.code,
-                            discount: coupon.discount,
-                            type: coupon.type
-                        };
-                    }
-                }
-            }
-        }
+        const orderItems = resolvedItems.map(({ product, quantity }) => {
+            const line = lineByProduct.get(String(product._id));
+            return {
+                product: product._id,
+                name: product.name,
+                quantity,
+                price: line.unitPrice,
+                image: product.images && product.images.length > 0 ? product.images[0].url : null
+            };
+        });
 
-        // Calcular envío y tax (IVA del 21%)
-        const shippingPrice = 0; // Envío gratis
-        const subtotalAfterDiscount = itemsPrice - discountAmount;
-        const taxPrice = subtotalAfterDiscount * 0.21;
-        const totalPrice = subtotalAfterDiscount + shippingPrice + taxPrice;
+        const couponApplied = Boolean(breakdown.coupon && breakdown.coupon.applied && coupon);
+        const couponData = couponApplied
+            ? { code: coupon.code, discount: coupon.discount, type: coupon.type }
+            : null;
 
-        // Crear orden
         const orderData = {
             user: req.user.id,
             items: orderItems,
             shippingAddress,
             paymentMethod,
             stripePaymentMethodId: stripePaymentMethodId || null,
-            discountAmount: Number(discountAmount.toFixed(2)),
+            discountAmount: breakdown.discountAmount,
             // Si viene de Stripe, marcar como pagado
             paymentStatus: stripePaymentMethodId ? 'pagado' : 'pendiente',
-            itemsPrice: Number(itemsPrice.toFixed(2)),
-            shippingPrice: Number(shippingPrice.toFixed(2)),
-            taxPrice: Number(taxPrice.toFixed(2)),
-            totalPrice: Number(totalPrice.toFixed(2))
+            itemsPrice: breakdown.itemsPrice,
+            shippingPrice: breakdown.shippingPrice,
+            taxPrice: breakdown.taxPrice,
+            totalPrice: breakdown.totalPrice,
+            pricingVersion: 2
         };
 
-        // Solo añadir coupon si existe
         if (couponData) {
             orderData.coupon = couponData;
         }
@@ -138,12 +151,20 @@ router.post('/', auth, async (req, res) => {
 
         await order.save();
 
-        // Reducir stock de productos
-        for (const item of items) {
+        // Reducir stock de productos (cantidades ya sumadas por producto)
+        for (const { product, quantity } of resolvedItems) {
             await Product.findByIdAndUpdate(
-                item.product,
-                { $inc: { quantity: -item.quantity } }
+                product._id,
+                { $inc: { quantity: -quantity } }
             );
+        }
+
+        if (couponApplied) {
+            try {
+                await Coupon.updateOne({ _id: coupon._id }, { $inc: { usedCount: 1 } });
+            } catch (couponError) {
+                console.error('Error al actualizar el uso del cupón:', couponError);
+            }
         }
 
         // Poblar información del pedido
@@ -160,6 +181,11 @@ router.post('/', auth, async (req, res) => {
                     price: item.price
                 })),
                 totalPrice: order.totalPrice,
+                itemsPrice: order.itemsPrice,
+                discountAmount: order.discountAmount,
+                shippingPrice: order.shippingPrice,
+                taxPrice: order.taxPrice,
+                pricingVersion: order.pricingVersion,
                 shippingAddress: order.shippingAddress,
                 paymentMethod: order.paymentMethod
             };
@@ -180,6 +206,12 @@ router.post('/', auth, async (req, res) => {
 
         res.status(201).json(order);
     } catch (error) {
+        if (error instanceof PricingError) {
+            return res.status(error.status).json({
+                ...(error.code ? { code: error.code } : {}),
+                msg: error.message
+            });
+        }
         console.error('Error al crear pedido:', error);
         res.status(500).json({ msg: 'Error del servidor' });
     }

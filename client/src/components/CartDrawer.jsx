@@ -1,13 +1,15 @@
 import React from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { Link } from 'react-router-dom';
-import { selectCartItems, selectCartTotal, selectIsDrawerOpen, toggleDrawer, removeFromCart, updateQuantity } from '../data/reducers/cart';
+import { selectCartItems, selectIsDrawerOpen, toggleDrawer, removeFromCart, updateQuantity } from '../data/reducers/cart';
+import useCartQuote from '../helpers/useCartQuote';
 
 const CartDrawer = () => {
     const dispatch = useDispatch();
     const items = useSelector(selectCartItems);
-    const total = useSelector(selectCartTotal);
     const isOpen = useSelector(selectIsDrawerOpen);
+    const { quote, loading: quoteLoading, error: quoteError, changes } = useCartQuote(isOpen ? items : []);
+    const lineByProduct = new Map((quote?.lines || []).map((line) => [String(line.product), line]));
 
     const handleClose = () => {
         dispatch(toggleDrawer(false));
@@ -64,7 +66,21 @@ const CartDrawer = () => {
                         </div>
                     ) : (
                         <div className='space-y-4'>
-                            {items.map((item) => (
+                            {changes.length > 0 && (
+                                <div className='p-3 rounded-lg bg-yellow-50 border border-yellow-300 text-sm text-yellow-800' role='status'>
+                                    Los precios o las existencias de tu carrito han cambiado. Ya se muestran los valores actualizados.
+                                </div>
+                            )}
+                            {quoteError && (
+                                <div className='p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700' role='alert'>
+                                    {quoteError}
+                                </div>
+                            )}
+                            {items.map((item) => {
+                                const line = lineByProduct.get(String(item._id));
+                                const unitPrice = line ? line.unitPrice : item.price;
+                                const lineTotal = line ? line.lineTotal : item.price * item.quantity;
+                                return (
                                 <div key={item._id} className='flex gap-4 p-4 bg-gray-50 rounded-lg'>
                                     {/* Imagen */}
                                     <div className='flex-shrink-0'>
@@ -94,7 +110,7 @@ const CartDrawer = () => {
                                             </p>
                                         )}
                                         <p className='text-primary font-bold mt-2'>
-                                            {item.price.toFixed(2)}€
+                                            {unitPrice.toFixed(2)}€
                                         </p>
 
                                         {/* Controles de cantidad */}
@@ -136,12 +152,13 @@ const CartDrawer = () => {
                                         {/* Subtotal del item */}
                                         <p className='text-sm text-gray-600 mt-2'>
                                             Subtotal: <span className='font-bold text-secondary'>
-                                                {(item.price * item.quantity).toFixed(2)}€
+                                                {lineTotal.toFixed(2)}€
                                             </span>
                                         </p>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </div>
@@ -150,10 +167,17 @@ const CartDrawer = () => {
                 {items.length > 0 && (
                     <div className='border-t border-gray-200 p-6 bg-gray-50'>
                         {/* Total */}
-                        <div className='flex justify-between items-center mb-4'>
+                        <div className='flex justify-between items-center gap-2 mb-1'>
                             <span className='text-lg font-semibold text-secondary'>Total:</span>
-                            <span className='text-2xl font-bold text-primary'>{total.toFixed(2)}€</span>
+                            {quote ? (
+                                <span className='text-2xl font-bold text-primary'>{quote.totalPrice.toFixed(2)}€</span>
+                            ) : quoteLoading ? (
+                                <span className='text-gray-600'>Calculando...</span>
+                            ) : (
+                                <span className='text-gray-500'>—</span>
+                            )}
                         </div>
+                        <p className='text-xs text-gray-500 mb-4'>IVA incluido</p>
 
                         {/* Botones */}
                         <div className='space-y-3'>

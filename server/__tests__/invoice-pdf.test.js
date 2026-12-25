@@ -129,4 +129,21 @@ describe('Factura PDF de demostración', () => {
     expect(longTotalsLabels).toHaveLength(4);
     expect(longTotalsLabels.every((run) => run.font === '/F1')).toBe(true);
   });
+
+  test('el pedido nuevo desglosa el IVA incluido y conserva el total guardado', async () => {
+    const pedidoNuevo = {
+      ...buildOrder(1),
+      pricingVersion: 2,
+      itemsPrice: 100,
+      taxPrice: 17.36,
+      totalPrice: 100
+    };
+    const pdf = await generateInvoice(pedidoNuevo);
+    const text = inflateStreams(pdf).map(decodeStreamText).join('\n');
+
+    expect(text).toContain('IVA (21% incluido):');
+    expect(text).toContain('17.36');
+    expect(text).toContain('82.64');
+    expect(text).toContain('100.00');
+  });
 });

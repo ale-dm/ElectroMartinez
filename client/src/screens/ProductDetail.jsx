@@ -121,7 +121,7 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
     } = product;
     const productImages = images && images.length > 0 ? images : [];
 
-    const displayPrice = isOnSale && finalPrice ? finalPrice : price;
+    const displayPrice = isOnSale && finalPrice != null ? finalPrice : price;
     const hasDiscount = isOnSale && discount?.percentage > 0;
 
     // SEO Data
@@ -293,6 +293,7 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                             <p className='text-sm text-green-600 mt-2'>
                                                 Ahorras {(price - displayPrice).toFixed(2)}€
                                             </p>
+                                            <p className='text-xs text-gray-500 mt-1'>Precio con IVA incluido</p>
                                         </div>
                                     ) : (
                                         <div className='flex flex-wrap items-baseline gap-3'>

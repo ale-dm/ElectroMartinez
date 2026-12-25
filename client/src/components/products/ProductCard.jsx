@@ -17,7 +17,7 @@ const ProductCard = ({ product }) => {
     const firstImage = images && images.length > 0 ? images[0].url : null;
     
     // Calcular precio final con descuento
-    const displayPrice = isOnSale && finalPrice ? finalPrice : price;
+    const displayPrice = isOnSale && finalPrice != null ? finalPrice : price;
     const hasDiscount = isOnSale && discount?.percentage > 0;
     const inStock = quantity > 0;
 

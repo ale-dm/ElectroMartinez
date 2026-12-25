@@ -332,13 +332,14 @@ const generateInvoice = (order) => {
             yPos += 18;
 
             // Base imponible
+            const taxIncluded = Number(order.pricingVersion) >= 2;
             const baseImponible = order.totalPrice - order.taxPrice;
             doc.text('Base imponible:', totalsX, yPos);
             doc.text(`${baseImponible.toFixed(2)}€`, valuesX, yPos, { align: 'right', width: 90 });
             yPos += 18;
 
-            // IVA
-            doc.text('IVA (21%):', totalsX, yPos);
+            // IVA (en pedidos nuevos está incluido en los precios; en los antiguos se sumaba)
+            doc.text(taxIncluded ? 'IVA (21% incluido):' : 'IVA (21%):', totalsX, yPos);
             doc.text(`${order.taxPrice.toFixed(2)}€`, valuesX, yPos, { align: 'right', width: 90 });
             yPos += 25;
 

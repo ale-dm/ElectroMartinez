@@ -143,6 +143,44 @@ const cartSlice = createSlice({
             }
         },
 
+        syncCartPricing: (state, action) => {
+            const lines = Array.isArray(action.payload) ? action.payload : [];
+            const lineByProduct = new Map(lines.map((line) => [String(line.product), line]));
+            let changed = false;
+
+            state.items.forEach((item) => {
+                const line = lineByProduct.get(String(item._id));
+                if (!line) return;
+
+                const unitPrice = toNumber(line.unitPrice);
+                if (unitPrice !== null && unitPrice >= 0 && item.price !== unitPrice) {
+                    item.price = unitPrice;
+                    changed = true;
+                }
+
+                const stock = normalizeStock(line.stock);
+                if (stock > 0 && item.stock !== stock) {
+                    item.stock = stock;
+                    changed = true;
+                } else if (stock === 0 && item.stock !== 0) {
+                    item.stock = 0;
+                    changed = true;
+                }
+
+                if (item.stock > 0) {
+                    const clamped = clampQuantity(item.quantity, item.stock, item.quantity);
+                    if (clamped !== item.quantity) {
+                        item.quantity = clamped;
+                        changed = true;
+                    }
+                }
+            });
+
+            if (changed) {
+                saveCartToStorage(state.items);
+            }
+        },
+
         clearCart: (state) => {
             state.items = [];
             saveCartToStorage(state.items);
@@ -154,7 +192,7 @@ const cartSlice = createSlice({
     }
 });
 
-export const { addToCart, removeFromCart, updateQuantity, clearCart, toggleDrawer } = cartSlice.actions;
+export const { addToCart, removeFromCart, updateQuantity, syncCartPricing, clearCart, toggleDrawer } = cartSlice.actions;
 
 // Selectores
 export const selectCartItems = (state) => state.cart.items;

@@ -227,15 +227,15 @@ const Shop = ({ getProducts, products, loading }) => {
 
         // Filtro por rango de precio (considerando descuentos)
         filtered = filtered.filter(p => {
-            const finalPrice = p.finalPrice || p.price;
+            const finalPrice = p.isOnSale && p.finalPrice != null ? p.finalPrice : p.price;
             return finalPrice >= filters.priceRange.min && finalPrice <= filters.priceRange.max;
         });
 
         // Ordenar
         filtered.sort((a, b) => {
             if (sortBy === 'price') {
-                const priceA = a.finalPrice || a.price || 0;
-                const priceB = b.finalPrice || b.price || 0;
+                const priceA = (a.isOnSale && a.finalPrice != null ? a.finalPrice : a.price) || 0;
+                const priceB = (b.isOnSale && b.finalPrice != null ? b.finalPrice : b.price) || 0;
                 return order === 'asc' ? priceA - priceB : priceB - priceA;
             }
             if (sortBy === 'name') {

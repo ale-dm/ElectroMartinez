@@ -202,6 +202,8 @@ const OrderConfirmation = () => {
         }
     };
 
+    const taxIncluded = Number(order.pricingVersion) >= 2;
+
     const getStatusColor = (status) => {
         const colors = {
             'pendiente': 'bg-yellow-100 text-yellow-800',
@@ -372,30 +374,68 @@ const OrderConfirmation = () => {
                                 Resumen
                             </h2>
                             
-                            <div className='space-y-3 mb-6'>
-                                <div className='flex justify-between text-gray-700'>
-                                    <span>Subtotal</span>
-                                    <span className='font-semibold'>{order.itemsPrice.toFixed(2)}€</span>
-                                </div>
-                                <div className='flex justify-between text-gray-700'>
-                                    <span>IVA</span>
-                                    <span className='font-semibold'>{order.taxPrice.toFixed(2)}€</span>
-                                </div>
-                                <div className='flex justify-between text-gray-700'>
-                                    <span>Envío</span>
-                                    <span className='font-semibold text-green-600'>
-                                        {order.shippingPrice === 0 ? 'GRATIS' : `${order.shippingPrice.toFixed(2)}€`}
-                                    </span>
-                                </div>
-                                <div className='border-t border-gray-200 pt-3'>
-                                    <div className='flex justify-between items-center'>
-                                        <span className='text-xl font-bold text-secondary'>Total</span>
-                                        <span className='text-3xl font-bold text-primary'>
-                                            {order.totalPrice.toFixed(2)}€
+                            {taxIncluded ? (
+                                <div className='space-y-3 mb-6'>
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>Subtotal</span>
+                                        <span className='font-semibold'>{order.itemsPrice.toFixed(2)}€</span>
+                                    </div>
+                                    {order.discountAmount > 0 && (
+                                        <div className='flex justify-between gap-2 text-green-600'>
+                                            <span>Descuento{order.coupon?.code ? ` (${order.coupon.code})` : ''}</span>
+                                            <span className='font-semibold'>-{order.discountAmount.toFixed(2)}€</span>
+                                        </div>
+                                    )}
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>Base imponible</span>
+                                        <span className='font-semibold'>{(order.totalPrice - order.taxPrice).toFixed(2)}€</span>
+                                    </div>
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>IVA (21% incluido)</span>
+                                        <span className='font-semibold'>{order.taxPrice.toFixed(2)}€</span>
+                                    </div>
+                                    <div className='flex justify-between gap-2 text-gray-700'>
+                                        <span>Envío</span>
+                                        <span className='font-semibold text-green-600'>
+                                            {order.shippingPrice === 0 ? 'GRATIS' : `${order.shippingPrice.toFixed(2)}€`}
                                         </span>
                                     </div>
+                                    <div className='border-t border-gray-200 pt-3'>
+                                        <div className='flex justify-between items-center gap-2'>
+                                            <span className='text-xl font-bold text-secondary'>Total</span>
+                                            <span className='text-2xl sm:text-3xl font-bold text-primary'>
+                                                {order.totalPrice.toFixed(2)}€
+                                            </span>
+                                        </div>
+                                        <p className='text-xs text-gray-500 mt-1'>IVA incluido</p>
+                                    </div>
                                 </div>
-                            </div>
+                            ) : (
+                                <div className='space-y-3 mb-6'>
+                                    <div className='flex justify-between text-gray-700'>
+                                        <span>Subtotal</span>
+                                        <span className='font-semibold'>{order.itemsPrice.toFixed(2)}€</span>
+                                    </div>
+                                    <div className='flex justify-between text-gray-700'>
+                                        <span>IVA</span>
+                                        <span className='font-semibold'>{order.taxPrice.toFixed(2)}€</span>
+                                    </div>
+                                    <div className='flex justify-between text-gray-700'>
+                                        <span>Envío</span>
+                                        <span className='font-semibold text-green-600'>
+                                            {order.shippingPrice === 0 ? 'GRATIS' : `${order.shippingPrice.toFixed(2)}€`}
+                                        </span>
+                                    </div>
+                                    <div className='border-t border-gray-200 pt-3'>
+                                        <div className='flex justify-between items-center'>
+                                            <span className='text-xl font-bold text-secondary'>Total</span>
+                                            <span className='text-3xl font-bold text-primary'>
+                                                {order.totalPrice.toFixed(2)}€
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Próximos pasos */}
                             <div className='mb-6 p-4 bg-gray-50 rounded-lg'>

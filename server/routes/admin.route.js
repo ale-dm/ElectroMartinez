@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Order = require('../models/Order');
 const auth = require('../middleware/auth');
 const adminAuth = require('../middleware/adminAuth');
+const { applyProductPricing } = require('../services/pricingService');
 
 // @route   GET api/admin/stats
 // @desc    Get admin dashboard statistics
@@ -116,7 +117,8 @@ router.get('/products', auth, adminAuth, async (req, res) => {
         const products = await Product.find()
             .populate('category')
             .sort({ createdAt: -1 });
-        res.json(products);
+        const now = new Date();
+        res.json(products.map((product) => applyProductPricing(product, now)));
     } catch (error) {
         console.error('Error al obtener productos del panel:', error);
         res.status(500).json({ error: 'No se pudieron cargar los productos' });

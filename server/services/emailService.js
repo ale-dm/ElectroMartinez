@@ -64,6 +64,32 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
         </tr>
     `).join('');
 
+    const taxIncluded = Number(order.pricingVersion) >= 2;
+    const totalBlock = taxIncluded
+        ? (() => {
+            const itemsPrice = Number(order.itemsPrice ?? 0).toFixed(2);
+            const discountAmount = Number(order.discountAmount ?? 0).toFixed(2);
+            const taxPrice = Number(order.taxPrice ?? 0).toFixed(2);
+            const shippingPrice = Number(order.shippingPrice ?? 0);
+            const baseImponible = (Number(order.totalPrice ?? 0) - Number(order.taxPrice ?? 0)).toFixed(2);
+
+            return `
+                        <div style="margin: 20px 0; background: white; padding: 15px; border-radius: 6px;">
+                            <p style="margin: 4px 0; text-align: right;">Subtotal: ${itemsPrice}€</p>
+                            ${Number(order.discountAmount ?? 0) > 0 ? `<p style="margin: 4px 0; text-align: right; color: #059669;">Descuento: -${discountAmount}€</p>` : ''}
+                            <p style="margin: 4px 0; text-align: right;">Base imponible: ${baseImponible}€</p>
+                            <p style="margin: 4px 0; text-align: right;">IVA (21% incluido): ${taxPrice}€</p>
+                            <p style="margin: 4px 0; text-align: right;">Envío: ${shippingPrice === 0 ? 'GRATIS' : `${shippingPrice.toFixed(2)}€`}</p>
+                        </div>
+                        <div class="total">
+                            Total: ${order.totalPrice.toFixed(2)}€
+                        </div>`;
+        })()
+        : `
+                        <div class="total">
+                            Total: ${order.totalPrice.toFixed(2)}€
+                        </div>`;
+
     return {
         from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
         to: userEmail,
@@ -111,9 +137,7 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
                             </tbody>
                         </table>
 
-                        <div class="total">
-                            Total: ${order.totalPrice.toFixed(2)}€
-                        </div>
+                        ${totalBlock}
 
                         <h3>Dirección de Envío:</h3>
                         <p style="background: white; padding: 15px; border-radius: 6px;">
