@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import Container from '../container/Container';
 import NavbarList from './NavbarList';
 import NavbarToggle from './NavbarToggle';
@@ -7,6 +7,11 @@ import SearchBar from './SearchBar';
 
 const Navbar = () => {
     const [active, setActive] = useState(false);
+    const location = useLocation();
+
+    useEffect(() => {
+        setActive(false);
+    }, [location]);
 
     const menuState = () => {
         setActive(!active);
@@ -47,7 +52,7 @@ const Navbar = () => {
 
                 {/* Menu móvil */}
                 <div className={`${active ? 'flex' : 'hidden'} md:hidden mt-4 pt-4 border-t border-gray-600`}>
-                    <NavbarList />
+                    <NavbarList onCloseMenu={() => setActive(false)} />
                 </div>
             </Container>
         </nav>
