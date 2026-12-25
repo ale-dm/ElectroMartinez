@@ -85,6 +85,28 @@ const adjustStockForOrder = async (orderId) => {
     for (const item of order.items) {
         if (item.stockStatus === 'done' || item.stockStatus === 'insufficient') continue;
 
+        // Si el pedido apartó existencias al empezar a pagar, la cantidad ya se restó entonces:
+        // se cambia el marcador de reserva por el de descuento sin volver a restar.
+        const convertedReservation = await Product.findOneAndUpdate(
+            {
+                _id: item.product,
+                reservedOrderIds: orderId
+            },
+            {
+                $pull: { reservedOrderIds: orderId },
+                $addToSet: { stockDiscountedOrderIds: orderId }
+            },
+            { new: true }
+        );
+
+        if (convertedReservation) {
+            await Order.updateOne(
+                { _id: orderId, items: { $elemMatch: { product: item.product } } },
+                { $set: { 'items.$.stockStatus': 'done' } }
+            );
+            continue;
+        }
+
         // Atómico en el producto: solo resta y anota el pedido si este pedido aún no lo hizo.
         // Si el proceso muere después, el reintento ve el pedido anotado y no vuelve a restar.
         const updatedProduct = await Product.findOneAndUpdate(
@@ -109,7 +131,7 @@ const adjustStockForOrder = async (orderId) => {
         }
 
         const product = await Product.findById(item.product)
-            .select('+stockDiscountedOrderIds quantity');
+            .select('+stockDiscountedOrderIds +reservedOrderIds quantity');
         const alreadyDiscounted = Boolean(
             product &&
             Array.isArray(product.stockDiscountedOrderIds) &&
@@ -156,6 +178,18 @@ const countCouponUse = async (order) => {
 
     const code = String(order.coupon.code).trim().toUpperCase();
     if (!code) return;
+
+    // Si el uso estaba apartado por la reserva, ya se sumó en usedCount: solo se confirma
+    // el pedido como contado, sin sumar otra vez.
+    const convertedReservation = await Coupon.findOneAndUpdate(
+        { code, reservedOrderIds: order._id },
+        {
+            $pull: { reservedOrderIds: order._id },
+            $addToSet: { countedOrderIds: order._id }
+        },
+        { new: true }
+    );
+    if (convertedReservation) return;
 
     // Atómico: solo suma si este pedido no estaba ya en la lista de pedidos contados.
     await Coupon.updateOne(
@@ -290,10 +324,16 @@ const fulfillPaidOrder = async (orderId) => {
 
     if (freshOrder.coupon && freshOrder.coupon.code) {
         const code = String(freshOrder.coupon.code).trim().toUpperCase();
-        const counted = code
-            ? await Coupon.exists({ code, countedOrderIds: freshOrder._id })
-            : null;
-        if (!counted) missing.push('coupon');
+        if (!code) {
+            missing.push('coupon');
+        } else {
+            const couponExists = await Coupon.exists({ code });
+            // Un cupón borrado tras pagar no puede bloquear la finalización para siempre.
+            if (couponExists) {
+                const counted = await Coupon.exists({ code, countedOrderIds: freshOrder._id });
+                if (!counted) missing.push('coupon');
+            }
+        }
     }
 
     // Si otro proceso tiene el correo reservado, no se da por terminado; un correo fallido sí.

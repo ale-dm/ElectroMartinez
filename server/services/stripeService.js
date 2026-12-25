@@ -60,6 +60,16 @@ const createCheckoutSession = (params) => {
     return stripe.checkout.sessions.create(params);
 };
 
+const retrieveCheckoutSession = (sessionId) => {
+    const stripe = getStripeClient();
+    return stripe.checkout.sessions.retrieve(sessionId);
+};
+
+const expireCheckoutSession = (sessionId) => {
+    const stripe = getStripeClient();
+    return stripe.checkout.sessions.expire(sessionId);
+};
+
 module.exports = {
     StripeConfigError,
     getTestStripeKey,
@@ -67,5 +77,7 @@ module.exports = {
     getStripeClient,
     getWebhookSecret,
     constructWebhookEvent,
-    createCheckoutSession
+    createCheckoutSession,
+    retrieveCheckoutSession,
+    expireCheckoutSession
 };

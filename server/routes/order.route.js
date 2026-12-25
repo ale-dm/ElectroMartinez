@@ -13,7 +13,8 @@ const {
     STRIPE_MINIMUM_CENTS,
     PricingError,
     matchesExpectedTotal,
-    resolveCartQuote
+    resolveCartQuote,
+    validateCoupon
 } = require('../services/pricingService');
 const stripeService = require('../services/stripeService');
 
@@ -172,20 +173,74 @@ router.post('/', auth, async (req, res) => {
 
         await order.save();
 
-        // Reducir stock de productos (cantidades ya sumadas por producto)
-        for (const { product, quantity } of resolvedItems) {
-            await Product.findByIdAndUpdate(
-                product._id,
-                { $inc: { quantity: -quantity } }
-            );
-        }
+        // Descontar stock de productos (cantidades ya sumadas por producto) y uso del cupón
+        // de forma atómica: no puede vender lo que otro pedido tiene apartado.
+        const decrementedItems = [];
+        try {
+            for (const { product, quantity } of resolvedItems) {
+                const updatedProduct = await Product.findOneAndUpdate(
+                    { _id: product._id, quantity: { $gte: quantity } },
+                    { $inc: { quantity: -quantity } },
+                    { new: true }
+                );
 
-        if (couponApplied) {
-            try {
-                await Coupon.updateOne({ _id: coupon._id }, { $inc: { usedCount: 1 } });
-            } catch (couponError) {
-                console.error('Error al actualizar el uso del cupón:', couponError);
+                if (!updatedProduct) {
+                    const current = await Product.findById(product._id).select('quantity');
+                    const rawAvailable = current ? Number(current.quantity) : 0;
+                    const available = Number.isFinite(rawAvailable)
+                        ? Math.max(0, Math.floor(rawAvailable))
+                        : 0;
+                    throw new PricingError(
+                        `Stock insuficiente para ${product.name}. Disponible: ${available}`,
+                        400,
+                        'INSUFFICIENT_STOCK'
+                    );
+                }
+
+                decrementedItems.push({ productId: product._id, quantity });
             }
+
+            if (couponApplied) {
+                const couponResult = await Coupon.updateOne(
+                    {
+                        _id: coupon._id,
+                        $or: [
+                            { usageLimit: null },
+                            { usageLimit: { $exists: false } },
+                            { $expr: { $lt: [{ $ifNull: ['$usedCount', 0] }, '$usageLimit'] } }
+                        ]
+                    },
+                    {
+                        $inc: { usedCount: 1 },
+                        $addToSet: { countedOrderIds: order._id }
+                    }
+                );
+
+                if (!couponResult.matchedCount) {
+                    const freshCoupon = await Coupon.findById(coupon._id);
+                    if (!freshCoupon) {
+                        throw new PricingError('Cupón no encontrado', 400, 'COUPON_NOT_FOUND');
+                    }
+                    const validation = validateCoupon(freshCoupon);
+                    if (validation.reason === 'exhausted') {
+                        throw new PricingError(validation.message, 400, 'COUPON_EXHAUSTED');
+                    }
+                    throw new PricingError(
+                        validation.message || 'No se ha podido aplicar el cupón',
+                        400,
+                        'COUPON_UNAVAILABLE'
+                    );
+                }
+            }
+        } catch (error) {
+            for (const item of decrementedItems) {
+                await Product.updateOne(
+                    { _id: item.productId },
+                    { $inc: { quantity: item.quantity } }
+                ).catch(() => {});
+            }
+            await Order.deleteOne({ _id: order._id }).catch(() => {});
+            throw error;
         }
 
         // Poblar información del pedido

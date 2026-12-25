@@ -81,6 +81,13 @@ const productSchema = new mongoose.Schema({
         select: false,
         default: undefined
     },
+    // Pedidos con existencias apartadas mientras pagan (la cantidad ya está restada de quantity).
+    // No debe salir en las respuestas de la API.
+    reservedOrderIds: {
+        type: [{ type: ObjectId, ref: 'Order' }],
+        select: false,
+        default: undefined
+    },
     sold: {
         type: Number,
         default: 0

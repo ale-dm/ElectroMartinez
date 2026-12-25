@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const { fulfillPaidOrder } = require('./orderFulfillmentService');
+const { releaseOrderReservation } = require('./reservationService');
 
 const PAID_EVENTS = new Set([
     'checkout.session.completed',
@@ -20,9 +21,11 @@ const markCheckoutOrderNotPaid = async (sessionId, eventType) => {
     }
 
     if (order.paymentStatus === 'pendiente') {
+        // Primero se libera la reserva (idempotente); si falla, el aviso responde error y se reintenta.
+        await releaseOrderReservation(order);
         await Order.updateOne(
             { _id: order._id, paymentStatus: 'pendiente' },
-            { $set: { paymentStatus: 'rechazado' } }
+            { $set: { paymentStatus: 'rechazado', reservationStatus: 'released' } }
         );
     }
 };
@@ -103,7 +106,8 @@ const processStripeEvent = async (event) => {
 
     const paymentUpdate = {
         paymentStatus: 'pagado',
-        paidAt: new Date()
+        paidAt: new Date(),
+        reservationStatus: 'confirmed'
     };
     if (paymentIntentId) paymentUpdate.stripePaymentIntentId = paymentIntentId;
 

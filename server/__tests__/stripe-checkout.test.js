@@ -257,9 +257,9 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(order.coupon.code).toBe('DIEZ');
 
         const afterProduct = await Product.findById(product._id);
-        expect(afterProduct.quantity).toBe(5);
+        expect(afterProduct.quantity).toBe(4);
         const afterCoupon = await Coupon.findOne({ code: 'DIEZ' });
-        expect(afterCoupon.usedCount).toBe(0);
+        expect(afterCoupon.usedCount).toBe(1);
         expect(emailService.sendEmail).not.toHaveBeenCalled();
     });
 
@@ -441,7 +441,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const order = await Order.findById(orderId);
         expect(order.paymentStatus).toBe('pendiente');
         expect(order.invoiceNumber).toBeUndefined();
-        expect((await Product.findById(product._id)).quantity).toBe(5);
+        expect((await Product.findById(product._id)).quantity).toBe(4);
         expect(emailService.sendEmail).not.toHaveBeenCalled();
     });
 
@@ -459,7 +459,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         let order = await Order.findById(orderId);
         expect(order.paymentStatus).toBe('pendiente');
         expect(order.invoiceNumber).toBeUndefined();
-        expect((await Product.findById(product._id)).quantity).toBe(5);
+        expect((await Product.findById(product._id)).quantity).toBe(4);
         expect(emailService.sendEmail).not.toHaveBeenCalled();
 
         const asyncPaid = buildEvent(
@@ -532,7 +532,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const order = await Order.findById(orderId);
         expect(order.paymentStatus).toBe('pendiente');
         expect(order.invoiceNumber).toBeUndefined();
-        expect((await Product.findById(product._id)).quantity).toBe(5);
+        expect((await Product.findById(product._id)).quantity).toBe(4);
         expect(emailService.sendEmail).not.toHaveBeenCalled();
 
         const logs = [...warnSpy.mock.calls, ...errorSpy.mock.calls].flat().join(' ');
@@ -557,7 +557,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const order = await Order.findById(orderId);
         expect(order.paymentStatus).toBe('pendiente');
         expect(order.invoiceNumber).toBeUndefined();
-        expect((await Product.findById(product._id)).quantity).toBe(5);
+        expect((await Product.findById(product._id)).quantity).toBe(4);
         expect(emailService.sendEmail).not.toHaveBeenCalled();
     });
 
@@ -595,7 +595,11 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const created = await createCheckout(product, { quantity: 2 }).expect(200);
         const orderId = created.body.orderId;
 
-        // Otra persona se lleva las existencias antes de que llegue el aviso.
+        // La reserva se liberó antes de tiempo y otra persona se llevó una unidad antes del aviso.
+        await Product.updateOne(
+            { _id: product._id },
+            { $inc: { quantity: 2 }, $pull: { reservedOrderIds: orderId } }
+        );
         await Product.updateOne({ _id: product._id }, { $set: { quantity: 1 } });
 
         const event = buildEvent({
@@ -629,10 +633,11 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const created = await createCheckout(product, { quantity: 1 }).expect(200);
         const orderId = created.body.orderId;
 
-        // Simula que el proceso anterior restó existencias y anotó el pedido, pero murió antes de marcar el artículo.
+        // La reserva ya restó la unidad al crear la sesión. Se simula que el proceso anterior
+        // la convirtió en descuento y murió antes de marcar el artículo del pedido.
         await Product.updateOne(
             { _id: product._id },
-            { $inc: { quantity: -1 }, $addToSet: { stockDiscountedOrderIds: orderId } }
+            { $pull: { reservedOrderIds: orderId }, $addToSet: { stockDiscountedOrderIds: orderId } }
         );
 
         const event = buildEvent({ metadata: { orderId }, amount_total: 10000 });
