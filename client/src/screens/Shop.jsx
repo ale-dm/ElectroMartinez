@@ -9,22 +9,24 @@ import SEO from '../components/SEO';
 import { getProducts } from '../data/reducers/product';
 import { URLDevelopment } from '../helpers/URL';
 
+const getDefaultFilters = () => ({
+    category: null,
+    brand: null,
+    tags: [],
+    colors: [],
+    minRating: null,
+    condition: null,
+    availability: null,
+    priceRange: { min: 0, max: 10000 }
+});
+
 const Shop = ({ getProducts, products, loading }) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const q = (searchParams.get('q') || '').trim();
     const isSearching = q.length > 0;
     const [sortBy, setSortBy] = useState('createdAt');
     const [order, setOrder] = useState('desc');
-    const [filters, setFilters] = useState({
-        category: null,
-        brand: null,
-        tags: [],
-        colors: [],
-        minRating: null,
-        condition: null,
-        availability: null,
-        priceRange: { min: 0, max: 10000 }
-    });
+    const [filters, setFilters] = useState(getDefaultFilters);
     const [searchState, setSearchState] = useState({ query: '', results: [], loading: false, error: null });
     const [retryToken, setRetryToken] = useState(0);
 
@@ -196,6 +198,10 @@ const Shop = ({ getProducts, products, loading }) => {
         setSearchParams(params);
     };
 
+    const clearFilters = () => {
+        setFilters(getDefaultFilters());
+    };
+
     const handleSortChange = (e) => {
         const value = e.target.value;
         if (value === 'price-asc') {
@@ -266,9 +272,9 @@ const Shop = ({ getProducts, products, loading }) => {
 
                             {/* Filtros y Ordenar */}
                             <div className='flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6'>
-                                <div>
+                                <div className='min-w-0 max-w-full'>
                                     {!baseLoading && !searchError && (
-                                        <p className='text-gray-600'>
+                                        <p className='text-gray-600 break-words'>
                                             {isSearching
                                                 ? `${filteredProducts.length} resultado${filteredProducts.length !== 1 ? 's' : ''} para «${q}»`
                                                 : `${filteredProducts.length} producto${filteredProducts.length !== 1 ? 's' : ''} encontrado${filteredProducts.length !== 1 ? 's' : ''}`}
@@ -333,15 +339,30 @@ const Shop = ({ getProducts, products, loading }) => {
 
                             {/* No hay productos */}
                             {!baseLoading && !searchError && filteredProducts.length === 0 && (
-                                <div className='text-center py-12'>
+                                <div className='text-center py-12 min-w-0 max-w-full'>
                                     <span className='material-symbols-outlined text-gray-300' style={{fontSize: '80px'}}>
                                         inventory_2
                                     </span>
-                                    <p className='text-gray-600 mt-4 text-lg'>
-                                        {isSearching
-                                            ? `No hay productos que coincidan con «${q}»`
-                                            : 'No hay productos que coincidan con los filtros'}
-                                    </p>
+                                    {isSearching && baseProducts.length > 0 ? (
+                                        <>
+                                            <p className='text-gray-600 mt-4 text-lg break-words px-4'>
+                                                Ningún resultado de «{q}» coincide con los filtros
+                                            </p>
+                                            <button
+                                                type='button'
+                                                onClick={clearFilters}
+                                                className='mt-4 bg-primary hover:bg-yellow-600 text-secondary font-bold px-6 py-2 rounded transition-colors'
+                                            >
+                                                Quitar filtros
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <p className='text-gray-600 mt-4 text-lg break-words px-4'>
+                                            {isSearching
+                                                ? `No hay productos que coincidan con «${q}»`
+                                                : 'No hay productos que coincidan con los filtros'}
+                                        </p>
+                                    )}
                                 </div>
                             )}
                         </div>
