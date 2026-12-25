@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const app = require('../server');
 
 describe('Health Check', () => {
+  beforeAll(() => mongoose.connection.asPromise());
+
   afterAll(async () => {
     await mongoose.connection.close();
   });

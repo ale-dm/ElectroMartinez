@@ -1,7 +1,6 @@
 const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 const productRoutes = require('../routes/product.route');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
@@ -13,12 +12,10 @@ const createApp = () => {
 };
 
 describe('GET /api/product/search', () => {
-  let mongod;
   let app;
 
   beforeAll(async () => {
-    mongod = await MongoMemoryServer.create();
-    await mongoose.connect(mongod.getUri());
+    await mongoose.connect(process.env.MONGO_URL, { dbName: 'pruebas-buscador' });
     app = createApp();
 
     const lavadoras = await Category.create({ name: 'Lavadoras' });
@@ -64,10 +61,8 @@ describe('GET /api/product/search', () => {
   });
 
   afterAll(async () => {
+    await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
-    if (mongod) {
-      await mongod.stop();
-    }
   });
 
   test('no falla con símbolos de expresión regular', async () => {

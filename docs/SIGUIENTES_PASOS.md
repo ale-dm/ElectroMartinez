@@ -9,7 +9,6 @@ Para quien coja el proyecto ahora: dónde está, qué toca primero y qué queda 
 
 ## 2. Qué toca primero
 
-- Arreglar los tests del servidor (E-01) y añadirlos al CI.
 - Actualizar las dependencias del servidor (DT-01).
 
 ## 3. Decisiones abiertas
