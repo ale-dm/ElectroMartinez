@@ -30,6 +30,7 @@ const Checkout = () => {
     const [validatingCoupon, setValidatingCoupon] = useState(false);
     const pendingCouponRef = useRef(null);
     const [clientSecret, setClientSecret] = useState('');
+    const [intentAmountCents, setIntentAmountCents] = useState(null);
     const [selectedPaymentType, setSelectedPaymentType] = useState(''); // 'card', 'paypal', 'revolut_pay', 'google_pay', 'apple_pay'
     const [formData, setFormData] = useState({
         fullName: user?.name || '',
@@ -53,6 +54,16 @@ const Checkout = () => {
     const canPayWithStripe = quoteReady && !belowStripeMinimum;
     const itemsKey = items.map((item) => `${item._id}:${item.quantity}`).join('|');
 
+    // Estado más reciente para los callbacks asíncronos del formulario de pago
+    const latestRef = useRef({});
+    latestRef.current = {
+        items,
+        formData,
+        couponCode: appliedCouponCode || undefined,
+        quote,
+        intentAmountCents
+    };
+
     // Avisar del resultado de validar el cupón cuando responde el servidor
     useEffect(() => {
         if (quoteLoading) return;
@@ -75,12 +86,14 @@ const Checkout = () => {
     useEffect(() => {
         if (!selectedPaymentType || !isAuth || !quoteReady || !quote || belowStripeMinimum) {
             setClientSecret('');
+            setIntentAmountCents(null);
             return undefined;
         }
 
         let active = true;
         const createPaymentIntent = async () => {
             setClientSecret('');
+            setIntentAmountCents(null);
             try {
                 const response = await axios.post(
                     `${URLDevelopment}/api/stripe/create-payment-intent`,
@@ -95,12 +108,15 @@ const Checkout = () => {
                     }
                 );
                 if (!active) return;
+                const amountCents = response.data.amount ?? response.data.breakdown?.totalCents ?? null;
                 setClientSecret(response.data.clientSecret);
+                setIntentAmountCents(Number.isInteger(amountCents) ? amountCents : null);
             } catch (error) {
                 if (!active) return;
                 const data = error.response?.data;
                 toast.error(data?.msg || 'Error al inicializar el pago');
                 setClientSecret('');
+                setIntentAmountCents(null);
                 if (data?.code === 'TOTAL_CHANGED') {
                     retry();
                 }
@@ -226,34 +242,87 @@ const Checkout = () => {
         await createOrder();
     };
 
-    const createOrder = async (paymentMethodId = null) => {
-        if (!quoteReady || !quote) {
-            toast.error(quoteError || 'No se ha podido calcular el total. Inténtalo de nuevo antes de pagar.');
-            return;
+    // Justo antes de confirmar un pago, comprueba contra el servidor que el total no ha cambiado
+    const verifyBeforePayment = async (amountCents) => {
+        const snapshot = latestRef.current || {};
+        const currentItems = Array.isArray(snapshot.items) ? snapshot.items : [];
+
+        if (!Number.isInteger(amountCents) || currentItems.length === 0) {
+            retry();
+            throw new Error('No se ha podido comprobar el importe del pago. Vuelve a intentarlo.');
         }
+
+        let fresh;
+        try {
+            const payload = {
+                items: currentItems.map((item) => ({ product: item._id, quantity: item.quantity }))
+            };
+            if (snapshot.couponCode) {
+                payload.couponCode = snapshot.couponCode;
+            }
+            const response = await axios.post(`${URLDevelopment}/api/order/quote`, payload);
+            fresh = response.data;
+        } catch (error) {
+            const message = error.response?.data?.msg
+                || 'No se ha podido comprobar el total. Comprueba tu conexión antes de pagar.';
+            retry();
+            throw new Error(message);
+        }
+
+        if (!fresh || fresh.totalCents !== amountCents) {
+            retry();
+            throw new Error('Los precios o las existencias han cambiado. Revisa el resumen antes de pagar.');
+        }
+
+        return true;
+    };
+
+    const createOrder = async (paymentMethodId = null, options = {}) => {
+        const { paymentConfirmed = false, paidAmountCents = null } = options;
+        const snapshot = latestRef.current || {};
+        const currentItems = Array.isArray(snapshot.items) ? snapshot.items : [];
+        const currentFormData = snapshot.formData || formData;
+        const currentQuote = snapshot.quote;
+
+        if (!paymentConfirmed && (!quoteReady || !quote)) {
+            const message = quoteError || 'No se ha podido calcular el total. Inténtalo de nuevo antes de pagar.';
+            toast.error(message);
+            throw new Error(message);
+        }
+
+        if (currentItems.length === 0) {
+            const message = 'El carrito está vacío';
+            toast.error(message);
+            throw new Error(message);
+        }
+
+        const expectedTotalCents = paymentConfirmed
+            ? (Number.isInteger(paidAmountCents) ? paidAmountCents : snapshot.intentAmountCents ?? currentQuote?.totalCents ?? null)
+            : currentQuote?.totalCents ?? null;
+        const expectedTotal = expectedTotalCents !== null ? expectedTotalCents / 100 : undefined;
 
         setLoading(true);
 
         try {
             const orderData = {
-                items: items.map(item => ({
+                items: currentItems.map(item => ({
                     product: item._id,
                     quantity: item.quantity
                 })),
                 shippingAddress: {
-                    fullName: formData.fullName,
-                    address: formData.address,
-                    city: formData.city,
-                    postalCode: formData.postalCode,
-                    country: formData.country,
-                    phone: formData.phone,
-                    email: formData.email,
-                    notes: formData.notes
+                    fullName: currentFormData.fullName,
+                    address: currentFormData.address,
+                    city: currentFormData.city,
+                    postalCode: currentFormData.postalCode,
+                    country: currentFormData.country,
+                    phone: currentFormData.phone,
+                    email: currentFormData.email,
+                    notes: currentFormData.notes
                 },
-                paymentMethod: formData.paymentMethod,
+                paymentMethod: currentFormData.paymentMethod,
                 stripePaymentMethodId: paymentMethodId, // ID del método de pago de Stripe si aplica
-                couponCode: couponApplied ? quote.coupon.code : undefined,
-                expectedTotal: quote.totalPrice
+                couponCode: snapshot.couponCode,
+                expectedTotal
             };
 
             const config = {
@@ -279,7 +348,7 @@ const Checkout = () => {
             if (data?.code === 'TOTAL_CHANGED') {
                 retry();
             }
-            throw error; // Propagar error para que Stripe lo maneje
+            throw error instanceof Error ? error : new Error(errorMsg);
         } finally {
             setLoading(false);
         }
@@ -292,11 +361,10 @@ const Checkout = () => {
             throw new Error('Por favor completa todos los campos del formulario');
         }
 
-        try {
-            await createOrder(paymentMethod.id);
-        } catch (error) {
-            throw error;
-        }
+        const paidAmountCents = Number.isInteger(paymentMethod?.amountCents)
+            ? paymentMethod.amountCents
+            : null;
+        await createOrder(paymentMethod?.id, { paymentConfirmed: true, paidAmountCents });
     };
 
     // Redirigir si el carrito está vacío
@@ -558,7 +626,7 @@ const Checkout = () => {
                                 </div>
 
                                 {/* Formulario de Stripe - Solo se muestra si hay clientSecret */}
-                                {selectedPaymentType && quoteReady && canPayWithStripe && clientSecret && (
+                                {selectedPaymentType && quoteReady && canPayWithStripe && clientSecret && intentAmountCents != null && (
                                     <div className='mt-6 p-6 bg-gray-50 rounded-lg'>
                                         <Elements 
                                             stripe={stripePromise} 
@@ -580,8 +648,10 @@ const Checkout = () => {
                                         >
                                             <StripeCheckoutForm
                                                 amount={total}
+                                                amountCents={intentAmountCents}
                                                 paymentMethodType={selectedPaymentType}
                                                 clientSecret={clientSecret}
+                                                onBeforePayment={verifyBeforePayment}
                                                 onSuccess={handleStripeSuccess}
                                                 onError={(error) => {
                                                     console.error('Error en Stripe:', error);
@@ -604,7 +674,7 @@ const Checkout = () => {
                                     </div>
                                 )}
 
-                                {selectedPaymentType && quoteReady && canPayWithStripe && !clientSecret && (
+                                {selectedPaymentType && quoteReady && canPayWithStripe && (!clientSecret || intentAmountCents == null) && (
                                     <div className='mt-6 p-6 bg-gray-50 rounded-lg flex items-center justify-center'>
                                         <span className='material-symbols-outlined animate-spin mr-2'>progress_activity</span>
                                         <span>Preparando método de pago...</span>
