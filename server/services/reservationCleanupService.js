@@ -29,7 +29,7 @@ const handlePaidSession = async (order, session) => {
     return result && result.paid ? 'paid' : 'skipped_paid_unhandled';
 };
 
-const handleExpiredReservation = async (order) => {
+const reconcileReservationWithStripe = async (order) => {
     if (!order.stripeCheckoutSessionId) {
         // Sin sesión de Stripe no hay pago posible: el cliente nunca recibió el secret.
         await releaseExpiredOrder(order);
@@ -118,9 +118,12 @@ const releaseExpiredReservations = async ({ now = new Date() } = {}) => {
     try {
         const expiredOrders = await Order.find({
             paymentFlow: 'stripe_checkout',
-            paymentStatus: 'pendiente',
             reservationStatus: 'active',
-            reservedUntil: { $lte: now }
+            paymentStatus: { $ne: 'pagado' },
+            $or: [
+                { reservedUntil: { $lte: now } },
+                { paymentStatus: { $ne: 'pendiente' } }
+            ]
         })
             .select('+reservationStatus +reservedUntil')
             .sort({ reservedUntil: 1 })
@@ -128,7 +131,7 @@ const releaseExpiredReservations = async ({ now = new Date() } = {}) => {
 
         for (const order of expiredOrders) {
             try {
-                const outcome = await handleExpiredReservation(order);
+                const outcome = await reconcileReservationWithStripe(order);
                 results.push({ orderId: order._id.toString(), outcome });
             } catch (error) {
                 console.error(
@@ -175,6 +178,7 @@ const stopReservationCleanup = () => {
 
 module.exports = {
     RESERVATION_SWEEP_INTERVAL_MS,
+    reconcileReservationWithStripe,
     releaseExpiredReservations,
     startReservationCleanup,
     stopReservationCleanup

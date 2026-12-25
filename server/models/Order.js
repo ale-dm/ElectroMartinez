@@ -108,6 +108,11 @@ const orderSchema = new mongoose.Schema({
         type: Date,
         select: false
     },
+    // Marca de que la reserva de existencias y cupón ya quedó hecha en la base.
+    reservationPreparedAt: {
+        type: Date,
+        select: false
+    },
     stripePaymentIntentId: String,
     paidAt: Date,
     invoiceNumber: {
@@ -192,6 +197,19 @@ const orderSchema = new mongoose.Schema({
 
 orderSchema.index({ stripeCheckoutSessionId: 1 }, { unique: true, sparse: true });
 orderSchema.index({ paymentFlow: 1, paymentStatus: 1, reservationStatus: 1, reservedUntil: 1 });
+// Como mucho una reserva activa por usuario. Los pedidos antiguos no tienen
+// reservationStatus y quedan fuera del índice parcial.
+orderSchema.index(
+    { user: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            paymentFlow: 'stripe_checkout',
+            paymentStatus: 'pendiente',
+            reservationStatus: 'active'
+        }
+    }
+);
 
 // Generar número de orden antes de guardar
 orderSchema.pre('save', async function() {

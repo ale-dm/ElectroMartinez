@@ -1,7 +1,10 @@
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const { fulfillPaidOrder } = require('./orderFulfillmentService');
-const { releaseOrderReservation } = require('./reservationService');
+const {
+    releaseOrderReservation,
+    markOrderReservationReleased
+} = require('./reservationService');
 
 const PAID_EVENTS = new Set([
     'checkout.session.completed',
@@ -20,13 +23,10 @@ const markCheckoutOrderNotPaid = async (sessionId, eventType) => {
         return;
     }
 
-    if (order.paymentStatus === 'pendiente') {
+    if (order.paymentStatus !== 'pagado') {
         // Primero se libera la reserva (idempotente); si falla, el aviso responde error y se reintenta.
         await releaseOrderReservation(order);
-        await Order.updateOne(
-            { _id: order._id, paymentStatus: 'pendiente' },
-            { $set: { paymentStatus: 'rechazado', reservationStatus: 'released' } }
-        );
+        await markOrderReservationReleased(order._id);
     }
 };
 

@@ -13,16 +13,26 @@ const {
 } = require('../services/pricingService');
 const {
     CHECKOUT_SESSION_TTL_SECONDS,
-    buildCheckoutSessionExpiresAt,
+    buildCheckoutSessionExpiresAtDate,
     buildReservedUntil,
     reserveOrderReservation,
     releaseOrderReservation,
     markOrderReservationReleased
 } = require('../services/reservationService');
+const { reconcileReservationWithStripe } = require('../services/reservationCleanupService');
 
 const SHIPPING_REQUIRED_FIELDS = ['fullName', 'address', 'city', 'postalCode', 'phone', 'email'];
-const CHECKOUT_ORDER_INTERNAL_FIELDS = '+reservationStatus +reservedUntil +stripeCheckoutClientSecret +stripeCheckoutExpiresAt';
+const CHECKOUT_ORDER_INTERNAL_FIELDS = '+reservationStatus +reservedUntil +stripeCheckoutClientSecret +stripeCheckoutExpiresAt +reservationPreparedAt';
 const ADDRESS_COMPARE_FIELDS = [...SHIPPING_REQUIRED_FIELDS, 'country', 'notes'];
+
+const activeOrderFilter = (userId) => ({
+    user: userId,
+    paymentFlow: 'stripe_checkout',
+    paymentStatus: 'pendiente',
+    reservationStatus: 'active'
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const cents = (value) => Math.round(Number(value) * 100);
 
@@ -85,15 +95,136 @@ const orderMatchesBreakdown = (order, breakdown) => {
     );
 };
 
-const expireSessionBestEffort = async (sessionId) => {
-    if (!sessionId) return;
-    try {
-        await stripeService.expireCheckoutSession(sessionId);
-    } catch (error) {
-        if (error instanceof stripeService.StripeConfigError) return;
-        const code = error && (error.code || error.type) ? (error.code || error.type) : 'stripe_error';
-        console.warn('No se ha podido caducar una sesión de Stripe:', code);
+const isSessionUsable = (order, nowMs = Date.now()) => Boolean(
+    order &&
+    order.stripeCheckoutSessionId &&
+    order.stripeCheckoutClientSecret &&
+    order.stripeCheckoutExpiresAt &&
+    new Date(order.stripeCheckoutExpiresAt).getTime() > nowMs + 30 * 1000
+);
+
+const sessionResponseBody = (order, breakdown) => ({
+    clientSecret: order.stripeCheckoutClientSecret,
+    sessionId: order.stripeCheckoutSessionId,
+    orderId: order._id,
+    orderNumber: order.orderNumber,
+    amount: breakdown.totalCents,
+    totalPrice: breakdown.totalPrice,
+    breakdown
+});
+
+const responseForSession = ({ order, breakdown, session }) => ({
+    clientSecret: session.client_secret,
+    sessionId: session.id,
+    orderId: order._id,
+    orderNumber: order.orderNumber,
+    amount: breakdown.totalCents,
+    totalPrice: breakdown.totalPrice,
+    breakdown
+});
+
+const isDuplicateActiveOrderError = (error) => Boolean(
+    error &&
+    error.code === 11000 &&
+    (
+        (error.keyPattern && Object.prototype.hasOwnProperty.call(error.keyPattern, 'user')) ||
+        (error.keyValue && Object.prototype.hasOwnProperty.call(error.keyValue, 'user'))
+    )
+);
+
+const waitForPreparedOrder = async (order) => {
+    if (!order || order.reservationPreparedAt) return order;
+
+    const deadline = Date.now() + 2000;
+    let current = order;
+    while (
+        Date.now() < deadline &&
+        current &&
+        current.paymentStatus === 'pendiente' &&
+        current.reservationStatus === 'active' &&
+        !current.reservationPreparedAt
+    ) {
+        await sleep(25);
+        current = await Order.findById(order._id).select(CHECKOUT_ORDER_INTERNAL_FIELDS);
     }
+    return current;
+};
+
+const reconcileExistingOrder = async (order) => {
+    let outcome;
+    try {
+        outcome = await reconcileReservationWithStripe(order);
+    } catch (error) {
+        console.error(
+            'Error al reconciliar la sesión de Stripe:',
+            error && error.name ? error.name : 'error'
+        );
+        throw new PricingError(
+            'No se ha podido comprobar el estado del pago anterior. Inténtalo de nuevo.',
+            503,
+            'CHECKOUT_STATE_UNKNOWN'
+        );
+    }
+
+    if (typeof outcome === 'string' && outcome.startsWith('released_')) {
+        return 'released';
+    }
+    if (outcome === 'paid') {
+        return 'paid';
+    }
+
+    console.warn('No se ha podido comprobar el estado de la sesión anterior:', outcome || 'unknown');
+    throw new PricingError(
+        'No se ha podido comprobar el estado del pago anterior. Inténtalo de nuevo.',
+        503,
+        'CHECKOUT_STATE_UNKNOWN'
+    );
+};
+
+const getOrderSessionExpiresAt = (order) => {
+    if (order.stripeCheckoutExpiresAt) return new Date(order.stripeCheckoutExpiresAt);
+    if (order.createdAt) return new Date(order.createdAt.getTime() + CHECKOUT_SESSION_TTL_SECONDS * 1000);
+    return null;
+};
+
+const createStripeSessionForOrder = (order) => {
+    const expiresAtDate = getOrderSessionExpiresAt(order);
+    if (!expiresAtDate || Number.isNaN(expiresAtDate.getTime())) {
+        throw new Error('El pedido no tiene fecha de caducidad de sesión');
+    }
+
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    const params = {
+        ui_mode: 'embedded_page',
+        mode: 'payment',
+        currency: 'eur',
+        allowed_payment_method_types: ['card'],
+        // Derivado de un dato guardado en el pedido: repetir produce los mismos parámetros.
+        expires_at: Math.floor(expiresAtDate.getTime() / 1000),
+        line_items: [{
+            quantity: 1,
+            price_data: {
+                currency: 'eur',
+                unit_amount: Math.round(Number(order.totalPrice) * 100),
+                product_data: {
+                    name: `Pedido ${order.orderNumber}`
+                }
+            }
+        }],
+        metadata: {
+            orderId: order._id.toString(),
+            userId: String(order.user)
+        },
+        client_reference_id: order._id.toString(),
+        customer_email: order.shippingAddress.email,
+        return_url: `${frontendUrl}/pedido-confirmado?session_id={CHECKOUT_SESSION_ID}`,
+        submit_type: 'pay',
+        locale: 'es'
+    };
+
+    return stripeService.createCheckoutSession(params, {
+        idempotencyKey: `checkout-session-${order._id.toString()}`
+    });
 };
 
 const normalizeShippingAddress = (input) => {
@@ -208,279 +339,261 @@ router.post('/create-checkout-session', auth, async (req, res) => {
         // Rechaza claves reales antes de crear o tocar nada.
         stripeService.assertTestStripeKey();
 
-        const now = new Date();
         const requested = parseRequestedItems(items);
 
-        let existing = await Order.findOne({
-            user: req.user.id,
-            paymentFlow: 'stripe_checkout',
-            paymentStatus: 'pendiente',
-            reservationStatus: 'active'
-        })
-            .sort({ createdAt: -1 })
-            .select(CHECKOUT_ORDER_INTERNAL_FIELDS);
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+            const now = new Date();
+            let existing = await Order.findOne(activeOrderFilter(req.user.id))
+                .sort({ createdAt: -1 })
+                .select(CHECKOUT_ORDER_INTERNAL_FIELDS);
 
-        let ownReservation = null;
-        if (existing) {
-            if (cartMatchesOrder(requested, couponCode, address, existing)) {
-                ownReservation = {
-                    items: existing.items,
-                    couponCode: existing.coupon && existing.coupon.code
-                };
-            } else {
-                await releaseExistingOrderDueToChange(existing);
+            if (existing && !existing.reservationPreparedAt) {
+                existing = await waitForPreparedOrder(existing);
+                if (!existing) continue;
+                if (existing.paymentStatus !== 'pendiente' || existing.reservationStatus !== 'active') {
+                    continue;
+                }
+                if (!existing.reservationPreparedAt) {
+                    throw new PricingError(
+                        'El pago se está preparando. Inténtalo de nuevo.',
+                        503,
+                        'CHECKOUT_IN_PROGRESS'
+                    );
+                }
+            }
+
+            let ownReservation = null;
+            if (existing) {
+                if (cartMatchesOrder(requested, couponCode, address, existing)) {
+                    ownReservation = {
+                        items: existing.items,
+                        couponCode: existing.coupon && existing.coupon.code
+                    };
+                } else {
+                    const outcome = await reconcileExistingOrder(existing);
+                    if (outcome === 'paid') {
+                        return res.status(409).json({
+                            code: 'PREVIOUS_ORDER_PAID',
+                            msg: 'El pago anterior ya se ha completado. Revisa tu pedido.'
+                        });
+                    }
+                    existing = null;
+                }
+            }
+
+            const { breakdown, items: resolvedItems, coupon } = await resolveCartQuote({
+                items,
+                couponCode,
+                now,
+                ownReservation
+            });
+
+            const reconcileBeforeReplace = async () => {
+                if (!(existing && ownReservation)) return null;
+                const outcome = await reconcileExistingOrder(existing);
                 existing = null;
+                ownReservation = null;
+                return outcome;
+            };
+
+            if (
+                normalizeCouponCode(couponCode) &&
+                breakdown.coupon &&
+                !breakdown.coupon.applied &&
+                breakdown.coupon.reason === 'exhausted'
+            ) {
+                const outcome = await reconcileBeforeReplace();
+                if (outcome === 'paid') {
+                    return res.status(409).json({
+                        code: 'PREVIOUS_ORDER_PAID',
+                        msg: 'El pago anterior ya se ha completado. Revisa tu pedido.'
+                    });
+                }
+                throw new PricingError('Este cupón ha alcanzado su límite de uso', 400, 'COUPON_EXHAUSTED');
             }
-        }
 
-        const { breakdown, items: resolvedItems, coupon } = await resolveCartQuote({
-            items,
-            couponCode,
-            now,
-            ownReservation
-        });
-
-        if (
-            normalizeCouponCode(couponCode) &&
-            breakdown.coupon &&
-            !breakdown.coupon.applied &&
-            breakdown.coupon.reason === 'exhausted'
-        ) {
-            if (existing && ownReservation) {
-                await releaseExistingOrderDueToChange(existing);
-            }
-            throw new PricingError('Este cupón ha alcanzado su límite de uso', 400, 'COUPON_EXHAUSTED');
-        }
-
-        if (!matchesExpectedTotal(expectedTotal, breakdown)) {
-            if (existing && ownReservation) {
-                await releaseExistingOrderDueToChange(existing);
-            }
-            return res.status(409).json({
-                code: 'TOTAL_CHANGED',
-                msg: 'Los precios o el total han cambiado. Revisa el resumen antes de pagar.',
-                breakdown
-            });
-        }
-
-        if (breakdown.totalCents < STRIPE_MINIMUM_CENTS) {
-            if (existing && ownReservation) {
-                await releaseExistingOrderDueToChange(existing);
-            }
-            return res.status(400).json({
-                code: 'BELOW_STRIPE_MINIMUM',
-                msg: `El importe total (${breakdown.totalPrice.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€). Revisa el cupón o elige otro método de pago.`,
-                breakdown
-            });
-        }
-
-        if (existing && ownReservation && !orderMatchesBreakdown(existing, breakdown)) {
-            await releaseExistingOrderDueToChange(existing);
-            existing = null;
-            ownReservation = null;
-        }
-
-        // Reintento con el mismo carrito: se reutiliza pedido y reserva, sin apartar dos veces.
-        if (existing && ownReservation) {
-            const sessionExpiresAtMs = existing.stripeCheckoutExpiresAt
-                ? new Date(existing.stripeCheckoutExpiresAt).getTime()
-                : 0;
-            const canReuseSession = Boolean(
-                existing.stripeCheckoutSessionId &&
-                existing.stripeCheckoutClientSecret &&
-                sessionExpiresAtMs > Date.now() + 30 * 1000
-            );
-
-            if (canReuseSession) {
-                return res.json({
-                    clientSecret: existing.stripeCheckoutClientSecret,
-                    sessionId: existing.stripeCheckoutSessionId,
-                    orderId: existing._id,
-                    orderNumber: existing.orderNumber,
-                    amount: breakdown.totalCents,
-                    totalPrice: breakdown.totalPrice,
+            if (!matchesExpectedTotal(expectedTotal, breakdown)) {
+                const outcome = await reconcileBeforeReplace();
+                if (outcome === 'paid') {
+                    return res.status(409).json({
+                        code: 'PREVIOUS_ORDER_PAID',
+                        msg: 'El pago anterior ya se ha completado. Revisa tu pedido.'
+                    });
+                }
+                return res.status(409).json({
+                    code: 'TOTAL_CHANGED',
+                    msg: 'Los precios o el total han cambiado. Revisa el resumen antes de pagar.',
                     breakdown
                 });
             }
 
-            if (existing.stripeCheckoutSessionId) {
-                // La sesión anterior ya no sirve: se libera y se crea un pedido nuevo para no
-                // pisar su identificador y no perder un aviso de pago antiguo que llegue tarde.
-                await releaseExistingOrderDueToChange(existing);
-                existing = null;
-                ownReservation = null;
-            } else {
-                // Quedó reserva activa sin sesión (fallo a medias): se crea la sesión para el mismo pedido.
-                try {
-                    const session = await createStripeSessionForOrder({
-                        order: existing,
-                        breakdown,
-                        address,
-                        userId: req.user.id,
-                        now
-                    });
-                    if (!session || !session.id || !session.client_secret) {
-                        throw new Error('Stripe no devolvió la sesión de pago');
-                    }
-
-                    const sessionExpiresAt = typeof session.expires_at === 'number'
-                        ? new Date(session.expires_at * 1000)
-                        : new Date(now.getTime() + CHECKOUT_SESSION_TTL_SECONDS * 1000);
-                    const reservedUntil = new Date(Math.max(
-                        existing.reservedUntil ? new Date(existing.reservedUntil).getTime() : 0,
-                        sessionExpiresAt.getTime() + 60 * 1000
-                    ));
-
-                    await Order.updateOne(
-                        { _id: existing._id },
-                        {
-                            $set: {
-                                stripeCheckoutSessionId: session.id,
-                                stripeCheckoutClientSecret: session.client_secret,
-                                stripeCheckoutExpiresAt: sessionExpiresAt,
-                                reservedUntil,
-                                reservationStatus: 'active'
-                            }
-                        }
-                    );
-
-                    return res.json({
-                        clientSecret: session.client_secret,
-                        sessionId: session.id,
-                        orderId: existing._id,
-                        orderNumber: existing.orderNumber,
-                        amount: breakdown.totalCents,
-                        totalPrice: breakdown.totalPrice,
-                        breakdown
-                    });
-                } catch (error) {
-                    await releaseAndDeleteFailedOrder(existing);
-                    if (error instanceof stripeService.StripeConfigError) {
-                        console.error('Stripe no disponible:', error.code);
-                        return res.status(503).json({ code: error.code, msg: error.message });
-                    }
-                    console.error(
-                        'Error al crear la sesión de pago de Stripe:',
-                        error && error.type ? error.type : 'stripe_error'
-                    );
-                    return res.status(502).json({
-                        msg: 'No se ha podido iniciar el pago. Inténtalo de nuevo.'
+            if (breakdown.totalCents < STRIPE_MINIMUM_CENTS) {
+                const outcome = await reconcileBeforeReplace();
+                if (outcome === 'paid') {
+                    return res.status(409).json({
+                        code: 'PREVIOUS_ORDER_PAID',
+                        msg: 'El pago anterior ya se ha completado. Revisa tu pedido.'
                     });
                 }
-            }
-        }
-
-        const lineByProduct = new Map(breakdown.lines.map((line) => [line.product, line]));
-        const orderItems = resolvedItems.map(({ product, quantity }) => {
-            const line = lineByProduct.get(String(product._id));
-            return {
-                product: product._id,
-                name: product.name,
-                quantity,
-                price: line.unitPrice,
-                image: product.images && product.images.length > 0 ? product.images[0].url : null,
-                stockStatus: 'pending'
-            };
-        });
-
-        const couponApplied = Boolean(breakdown.coupon && breakdown.coupon.applied && coupon);
-        const couponData = couponApplied
-            ? { code: coupon.code, discount: coupon.discount, type: coupon.type }
-            : null;
-
-        const orderData = {
-            user: req.user.id,
-            items: orderItems,
-            shippingAddress: address,
-            paymentMethod: 'tarjeta',
-            paymentFlow: 'stripe_checkout',
-            paymentStatus: 'pendiente',
-            discountAmount: breakdown.discountAmount,
-            itemsPrice: breakdown.itemsPrice,
-            shippingPrice: breakdown.shippingPrice,
-            taxPrice: breakdown.taxPrice,
-            totalPrice: breakdown.totalPrice,
-            pricingVersion: 2,
-            reservationStatus: 'active',
-            reservedUntil: buildReservedUntil(now.getTime())
-        };
-
-        if (couponData) orderData.coupon = couponData;
-
-        const order = new Order(orderData);
-        await order.save();
-
-        try {
-            await reserveOrderReservation(order);
-        } catch (error) {
-            if (!error || !error.rollbackFailed) {
-                await Order.deleteOne({ _id: order._id }).catch(() => {});
-            }
-            throw error;
-        }
-
-        try {
-            const session = await createStripeSessionForOrder({
-                order,
-                breakdown,
-                address,
-                userId: req.user.id,
-                now
-            });
-            if (!session || !session.id || !session.client_secret) {
-                throw new Error('Stripe no devolvió la sesión de pago');
-            }
-
-            const sessionExpiresAt = typeof session.expires_at === 'number'
-                ? new Date(session.expires_at * 1000)
-                : new Date(now.getTime() + CHECKOUT_SESSION_TTL_SECONDS * 1000);
-            const reservedUntil = new Date(Math.max(
-                order.reservedUntil.getTime(),
-                sessionExpiresAt.getTime() + 60 * 1000
-            ));
-
-            await Order.updateOne(
-                { _id: order._id },
-                {
-                    $set: {
-                        stripeCheckoutSessionId: session.id,
-                        stripeCheckoutClientSecret: session.client_secret,
-                        stripeCheckoutExpiresAt: sessionExpiresAt,
-                        reservedUntil
-                    }
-                }
-            );
-            order.stripeCheckoutSessionId = session.id;
-
-            return res.json({
-                clientSecret: session.client_secret,
-                sessionId: session.id,
-                orderId: order._id,
-                orderNumber: order.orderNumber,
-                amount: breakdown.totalCents,
-                totalPrice: breakdown.totalPrice,
-                breakdown
-            });
-        } catch (error) {
-            // Si Stripe falla no queda un pedido pendiente huérfano ni existencias apartadas.
-            await releaseAndDeleteFailedOrder(order);
-
-            if (error instanceof stripeService.StripeConfigError) {
-                console.error('Stripe no disponible:', error.code);
-                return res.status(503).json({
-                    code: error.code,
-                    msg: error.message
+                return res.status(400).json({
+                    code: 'BELOW_STRIPE_MINIMUM',
+                    msg: `El importe total (${breakdown.totalPrice.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€). Revisa el cupón o elige otro método de pago.`,
+                    breakdown
                 });
             }
 
-            console.error(
-                'Error al crear la sesión de pago de Stripe:',
-                error && error.type ? error.type : 'stripe_error'
-            );
-            return res.status(502).json({
-                msg: 'No se ha podido iniciar el pago. Inténtalo de nuevo.'
+            if (existing && ownReservation && !orderMatchesBreakdown(existing, breakdown)) {
+                const outcome = await reconcileBeforeReplace();
+                if (outcome === 'paid') {
+                    return res.status(409).json({
+                        code: 'PREVIOUS_ORDER_PAID',
+                        msg: 'El pago anterior ya se ha completado. Revisa tu pedido.'
+                    });
+                }
+                continue;
+            }
+
+            // Reintento con el mismo carrito: se reutiliza pedido y reserva, sin apartar dos veces.
+            if (existing && ownReservation) {
+                if (isSessionUsable(existing)) {
+                    return res.json(sessionResponseBody(existing, breakdown));
+                }
+
+                if (existing.stripeCheckoutSessionId) {
+                    // La sesión anterior ya no sirve: solo se sustituye si Stripe confirma
+                    // que está caducada; si está pagada se finaliza y si no se sabe se para.
+                    const outcome = await reconcileExistingOrder(existing);
+                    if (outcome === 'paid') {
+                        return res.status(409).json({
+                            code: 'PREVIOUS_ORDER_PAID',
+                            msg: 'El pago anterior ya se ha completado. Revisa tu pedido.'
+                        });
+                    }
+                    existing = null;
+                    ownReservation = null;
+                    continue;
+                }
+
+                // Reserva activa sin sesión: se crea la sesión para el mismo pedido con clave
+                // de idempotencia. Si falla, no se libera ni se borra (puede ser una petición duplicada).
+                const result = await createSessionForExistingOrder(existing, breakdown);
+                return res.status(result.status).json(result.body);
+            }
+
+            const lineByProduct = new Map(breakdown.lines.map((line) => [line.product, line]));
+            const orderItems = resolvedItems.map(({ product, quantity }) => {
+                const line = lineByProduct.get(String(product._id));
+                return {
+                    product: product._id,
+                    name: product.name,
+                    quantity,
+                    price: line.unitPrice,
+                    image: product.images && product.images.length > 0 ? product.images[0].url : null,
+                    stockStatus: 'pending'
+                };
             });
+
+            const couponApplied = Boolean(breakdown.coupon && breakdown.coupon.applied && coupon);
+            const couponData = couponApplied
+                ? { code: coupon.code, discount: coupon.discount, type: coupon.type }
+                : null;
+
+            const orderData = {
+                user: req.user.id,
+                items: orderItems,
+                shippingAddress: address,
+                paymentMethod: 'tarjeta',
+                paymentFlow: 'stripe_checkout',
+                paymentStatus: 'pendiente',
+                discountAmount: breakdown.discountAmount,
+                itemsPrice: breakdown.itemsPrice,
+                shippingPrice: breakdown.shippingPrice,
+                taxPrice: breakdown.taxPrice,
+                totalPrice: breakdown.totalPrice,
+                pricingVersion: 2,
+                reservationStatus: 'active',
+                stripeCheckoutExpiresAt: buildCheckoutSessionExpiresAtDate(now.getTime()),
+                reservedUntil: buildReservedUntil(now.getTime())
+            };
+
+            if (couponData) orderData.coupon = couponData;
+
+            const order = new Order(orderData);
+            try {
+                await order.save();
+            } catch (error) {
+                if (isDuplicateActiveOrderError(error)) {
+                    // Otra petición del mismo usuario acaba de reservar: se reutiliza la suya.
+                    continue;
+                }
+                throw error;
+            }
+
+            try {
+                await reserveOrderReservation(order);
+            } catch (error) {
+                if (!error || !error.rollbackFailed) {
+                    await Order.deleteOne({ _id: order._id }).catch(() => {});
+                }
+                throw error;
+            }
+
+            await Order.updateOne(
+                { _id: order._id },
+                { $set: { reservationPreparedAt: new Date() } }
+            );
+
+            try {
+                const session = await createStripeSessionForOrder(order);
+                if (!session || !session.id || !session.client_secret) {
+                    throw new Error('Stripe no devolvió la sesión de pago');
+                }
+
+                await Order.updateOne(
+                    { _id: order._id },
+                    {
+                        $set: {
+                            stripeCheckoutSessionId: session.id,
+                            stripeCheckoutClientSecret: session.client_secret
+                        }
+                    }
+                );
+                order.stripeCheckoutSessionId = session.id;
+
+                return res.json(responseForSession({ order, breakdown, session }));
+            } catch (error) {
+                // Puede que una petición duplicada haya guardado la misma sesión (idempotencia).
+                const current = await Order.findById(order._id).select(CHECKOUT_ORDER_INTERNAL_FIELDS);
+                if (current && isSessionUsable(current)) {
+                    return res.json(sessionResponseBody(current, breakdown));
+                }
+
+                // Si Stripe falla no queda un pedido pendiente huérfano ni existencias apartadas.
+                await releaseAndDeleteFailedOrder(order);
+
+                if (error instanceof stripeService.StripeConfigError) {
+                    console.error('Stripe no disponible:', error.code);
+                    return res.status(503).json({
+                        code: error.code,
+                        msg: error.message
+                    });
+                }
+
+                console.error(
+                    'Error al crear la sesión de pago de Stripe:',
+                    error && error.type ? error.type : 'stripe_error'
+                );
+                return res.status(502).json({
+                    msg: 'No se ha podido iniciar el pago. Inténtalo de nuevo.'
+                });
+            }
         }
+
+        throw new PricingError(
+            'El pago se está preparando. Inténtalo de nuevo.',
+            503,
+            'CHECKOUT_IN_PROGRESS'
+        );
     } catch (error) {
         if (error instanceof PricingError) {
             return res.status(error.status).json({
@@ -500,34 +613,46 @@ router.post('/create-checkout-session', auth, async (req, res) => {
     }
 });
 
-const createStripeSessionForOrder = ({ order, breakdown, address, userId, now }) => {
-    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
-    return stripeService.createCheckoutSession({
-        ui_mode: 'embedded_page',
-        mode: 'payment',
-        currency: 'eur',
-        allowed_payment_method_types: ['card'],
-        expires_at: buildCheckoutSessionExpiresAt(now.getTime()),
-        line_items: [{
-            quantity: 1,
-            price_data: {
-                currency: 'eur',
-                unit_amount: breakdown.totalCents,
-                product_data: {
-                    name: `Pedido ${order.orderNumber}`
+const createSessionForExistingOrder = async (existing, breakdown) => {
+    try {
+        const session = await createStripeSessionForOrder(existing);
+        if (!session || !session.id || !session.client_secret) {
+            throw new Error('Stripe no devolvió la sesión de pago');
+        }
+
+        await Order.updateOne(
+            { _id: existing._id },
+            {
+                $set: {
+                    stripeCheckoutSessionId: session.id,
+                    stripeCheckoutClientSecret: session.client_secret
                 }
             }
-        }],
-        metadata: {
-            orderId: order._id.toString(),
-            userId
-        },
-        client_reference_id: order._id.toString(),
-        customer_email: address.email,
-        return_url: `${frontendUrl}/pedido-confirmado?session_id={CHECKOUT_SESSION_ID}`,
-        submit_type: 'pay',
-        locale: 'es'
-    });
+        );
+
+        return {
+            status: 200,
+            body: responseForSession({ order: existing, breakdown, session })
+        };
+    } catch (error) {
+        // No se libera ni se borra el pedido existente: puede ser una petición duplicada
+        // sobre el pedido de otra que sí va bien.
+        if (error instanceof stripeService.StripeConfigError) {
+            console.error('Stripe no disponible:', error.code);
+            return {
+                status: 503,
+                body: { code: error.code, msg: error.message }
+            };
+        }
+        console.error(
+            'Error al crear la sesión de pago de Stripe:',
+            error && error.type ? error.type : 'stripe_error'
+        );
+        return {
+            status: 502,
+            body: { msg: 'No se ha podido iniciar el pago. Inténtalo de nuevo.' }
+        };
+    }
 };
 
 const releaseAndDeleteFailedOrder = async (order) => {
@@ -541,14 +666,6 @@ const releaseAndDeleteFailedOrder = async (order) => {
             error && error.name ? error.name : 'error'
         );
     }
-};
-
-const releaseExistingOrderDueToChange = async (order) => {
-    if (order.stripeCheckoutSessionId) {
-        await expireSessionBestEffort(order.stripeCheckoutSessionId);
-    }
-    await releaseOrderReservation(order);
-    await markOrderReservationReleased(order._id);
 };
 
 module.exports = router;

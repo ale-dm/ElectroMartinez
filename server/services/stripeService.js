@@ -55,9 +55,11 @@ const constructWebhookEvent = (payload, signature, secret) => {
     return stripe.webhooks.constructEvent(payload, signature, secret);
 };
 
-const createCheckoutSession = (params) => {
+const createCheckoutSession = (params, options) => {
     const stripe = getStripeClient();
-    return stripe.checkout.sessions.create(params);
+    return options
+        ? stripe.checkout.sessions.create(params, options)
+        : stripe.checkout.sessions.create(params);
 };
 
 const retrieveCheckoutSession = (sessionId) => {

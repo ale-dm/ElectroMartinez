@@ -278,6 +278,7 @@ describe('Reservas de existencias y cupón (#45)', () => {
             expect(text).not.toContain('reservedUntil');
             expect(text).not.toContain('stripeCheckoutClientSecret');
             expect(text).not.toContain('stripeCheckoutExpiresAt');
+            expect(text).not.toContain('reservationPreparedAt');
         }
     });
 
@@ -805,10 +806,16 @@ describe('Reservas de existencias y cupón (#45)', () => {
             stripeCheckoutSessionId: 'cs_antigua'
         });
 
+        // El índice único parcial de reserva activa no choca con pedidos antiguos sin reservationStatus.
+        const newProduct = await createProduct({ name: 'Producto nuevo con pedido antiguo', quantity: 2 });
+        const newCheckout = await createCheckout(newProduct, { token }).expect(200);
+
         const cleanup = await releaseExpiredReservations();
         expect(cleanup).toEqual([]);
         expect((await getRawProduct(product._id)).quantity).toBe(5);
         expect((await Order.findById(oldOrder._id)).paymentStatus).toBe('pendiente');
+        expect(await Order.countDocuments()).toBe(2);
+        expect(newCheckout.body.orderId).toBeTruthy();
 
         await sendWebhook(app, buildEvent({
             id: 'cs_antigua',
@@ -821,6 +828,7 @@ describe('Reservas de existencias y cupón (#45)', () => {
         expect(paid.invoiceNumber).toBeTruthy();
         expect(paid.fulfilledAt).toBeInstanceOf(Date);
         expect((await getRawProduct(product._id)).quantity).toBe(4);
+        expect((await getRawProduct(newProduct._id)).quantity).toBe(1);
     });
 
     test('producto o cupón borrados con reservas vivas: liberar y confirmar no rompen ni dejan negativos', async () => {
@@ -980,6 +988,315 @@ describe('Reservas de existencias y cupón (#45)', () => {
         expect(withCoupon.body.orderId).toBeTruthy();
         expect((await Coupon.findById(coupon._id)).usedCount).toBe(1);
         expect(await Order.countDocuments()).toBe(3);
+    });
+
+    test('doble clic simultáneo del mismo usuario: una reserva, una sesión idempotente y sin campos internos', async () => {
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const coupon = await createCoupon({ code: 'DIEZ', usageLimit: 1 });
+
+        const sessionsByKey = new Map();
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        stripeService.createCheckoutSession.mockImplementation((params, options) => {
+            const key = options && options.idempotencyKey;
+            expect(key).toBeTruthy();
+            if (!sessionsByKey.has(key)) {
+                sessionsByKey.set(key, (async () => {
+                    await gate;
+                    return {
+                        id: 'cs_idempotente',
+                        client_secret: 'cs_idempotente_secret',
+                        expires_at: params.expires_at
+                    };
+                })());
+            }
+            return sessionsByKey.get(key);
+        });
+
+        const first = Promise.resolve(createCheckout(product, { couponCode: 'DIEZ' }));
+        const second = Promise.resolve(createCheckout(product, { couponCode: 'DIEZ' }));
+
+        const started = await waitUntil(() => stripeService.createCheckoutSession.mock.calls.length >= 1);
+        expect(started).toBe(true);
+        release();
+        const [r1, r2] = await Promise.all([first, second]);
+
+        expect([r1.status, r2.status]).toEqual([200, 200]);
+        expect(r1.body.orderId).toBe(r2.body.orderId);
+        expect(r1.body.sessionId).toBe('cs_idempotente');
+        expect(r2.body.sessionId).toBe('cs_idempotente');
+        expect(r1.body.clientSecret).toBe(r2.body.clientSecret);
+        expect(await Order.countDocuments()).toBe(1);
+
+        const calls = stripeService.createCheckoutSession.mock.calls;
+        expect(calls.length).toBeGreaterThanOrEqual(1);
+        const firstKey = calls[0][1].idempotencyKey;
+        const firstParams = calls[0][0];
+        for (const [params, options] of calls) {
+            expect(options.idempotencyKey).toBe(firstKey);
+            expect(params).toEqual(firstParams);
+            expect(params.expires_at).toBe(Math.floor(
+                (await getInternalOrder(r1.body.orderId)).stripeCheckoutExpiresAt.getTime() / 1000
+            ));
+        }
+        expect(firstKey).toContain(r1.body.orderId);
+
+        const afterProduct = await getRawProduct(product._id);
+        expect(afterProduct.quantity).toBe(0);
+        expect(afterProduct.reservedOrderIds.map(String)).toEqual([r1.body.orderId]);
+        const afterCoupon = await getRawCoupon(coupon._id);
+        expect(afterCoupon.usedCount).toBe(1);
+        expect(afterCoupon.reservedOrderIds.map(String)).toEqual([r1.body.orderId]);
+    });
+
+    test('la sesión se repite con los mismos parámetros y clave de idempotencia si faltó guardarla', async () => {
+        const product = await createProduct({ price: 100, quantity: 2 });
+        const sessionsByKey = new Map();
+        stripeService.createCheckoutSession.mockImplementation(async (params, options) => {
+            const key = options && options.idempotencyKey;
+            if (!sessionsByKey.has(key)) {
+                sessionsByKey.set(key, {
+                    id: `cs_${sessionsByKey.size + 1}`,
+                    client_secret: `secret_${sessionsByKey.size + 1}`,
+                    expires_at: params.expires_at
+                });
+            }
+            return sessionsByKey.get(key);
+        });
+
+        const first = await createCheckout(product).expect(200);
+        const firstParams = stripeService.createCheckoutSession.mock.calls[0][0];
+        const firstOptions = stripeService.createCheckoutSession.mock.calls[0][1];
+        expect(firstOptions.idempotencyKey).toBe(`checkout-session-${first.body.orderId}`);
+
+        // Simula que Stripe creó la sesión pero el proceso murió antes de guardar su id.
+        await Order.updateOne(
+            { _id: first.body.orderId },
+            { $unset: { stripeCheckoutSessionId: 1, stripeCheckoutClientSecret: 1 } }
+        );
+
+        const retry = await createCheckout(product).expect(200);
+        expect(retry.body.orderId).toBe(first.body.orderId);
+        expect(retry.body.sessionId).toBe(first.body.sessionId);
+        expect(retry.body.clientSecret).toBe(first.body.clientSecret);
+        expect(stripeService.createCheckoutSession).toHaveBeenCalledTimes(2);
+
+        const retryParams = stripeService.createCheckoutSession.mock.calls[1][0];
+        const retryOptions = stripeService.createCheckoutSession.mock.calls[1][1];
+        expect(retryOptions.idempotencyKey).toBe(firstOptions.idempotencyKey);
+        expect(retryParams).toEqual(firstParams);
+        expect(retryParams.expires_at).toBe(firstParams.expires_at);
+
+        const afterProduct = await getRawProduct(product._id);
+        expect(afterProduct.quantity).toBe(1);
+        expect(afterProduct.reservedOrderIds.map(String)).toEqual([first.body.orderId]);
+    });
+
+    test('si la petición duplicada falla no borra ni libera el pedido de la que va bien', async () => {
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const coupon = await createCoupon({ code: 'DIEZ', usageLimit: 1 });
+
+        let call = 0;
+        let release;
+        let firstStartedResolve;
+        const firstStarted = new Promise((resolve) => { firstStartedResolve = resolve; });
+        const gate = new Promise((resolve) => { release = resolve; });
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        stripeService.createCheckoutSession.mockImplementation(async (params) => {
+            call += 1;
+            if (call === 1) {
+                firstStartedResolve();
+                await gate;
+                return {
+                    id: 'cs_buena',
+                    client_secret: 'cs_buena_secret',
+                    expires_at: params.expires_at
+                };
+            }
+            throw new Error('fallo de la petición duplicada');
+        });
+
+        const first = Promise.resolve(createCheckout(product, { couponCode: 'DIEZ' }));
+        const second = Promise.resolve(createCheckout(product, { couponCode: 'DIEZ' }));
+
+        await firstStarted;
+        await waitUntil(() => call >= 2);
+        release();
+        const [r1, r2] = await Promise.all([first, second]);
+
+        const statuses = [r1.status, r2.status].sort();
+        expect(statuses).toEqual([200, 502]);
+        const good = r1.status === 200 ? r1 : r2;
+        const failed = r1.status === 502 ? r1 : r2;
+        expect(good.body.sessionId).toBe('cs_buena');
+        expect(failed.body.msg).toBeTruthy();
+        expect(JSON.stringify(failed.body)).not.toMatch(/stack|Mongo|Error:|secret/i);
+
+        expect(await Order.countDocuments()).toBe(1);
+        const order = await getInternalOrder(good.body.orderId);
+        expect(order.paymentStatus).toBe('pendiente');
+        expect(order.reservationStatus).toBe('active');
+        expect(order.stripeCheckoutSessionId).toBe('cs_buena');
+
+        const afterProduct = await getRawProduct(product._id);
+        expect(afterProduct.quantity).toBe(0);
+        expect(afterProduct.reservedOrderIds.map(String)).toEqual([good.body.orderId]);
+        const afterCoupon = await getRawCoupon(coupon._id);
+        expect(afterCoupon.usedCount).toBe(1);
+        expect(afterCoupon.reservedOrderIds.map(String)).toEqual([good.body.orderId]);
+    });
+
+    test('al cambiar el carrito, si la sesión anterior está pagada se finaliza y no se libera', async () => {
+        const productA = await createProduct({ name: 'Producto A', price: 100, quantity: 2 });
+        const productB = await createProduct({ name: 'Producto B', price: 50, quantity: 2 });
+        const coupon = await createCoupon({ code: 'DIEZ', usageLimit: 1 });
+
+        const first = await createCheckout(productA, { couponCode: 'DIEZ' }).expect(200);
+        const orderId = first.body.orderId;
+        stripeService.retrieveCheckoutSession.mockResolvedValue({
+            id: first.body.sessionId,
+            status: 'complete',
+            payment_status: 'paid',
+            amount_total: 9000,
+            currency: 'eur',
+            payment_intent: 'pi_test_1',
+            metadata: { orderId }
+        });
+
+        const second = await createCheckout(productB, { couponCode: 'DIEZ' }).expect(409);
+        expect(second.body.code).toBe('PREVIOUS_ORDER_PAID');
+        expect(second.body.msg).toMatch(/ya se ha completado/i);
+        expect(stripeService.expireCheckoutSession).not.toHaveBeenCalled();
+
+        const oldOrder = await getInternalOrder(orderId);
+        expect(oldOrder.paymentStatus).toBe('pagado');
+        expect(oldOrder.reservationStatus).toBe('confirmed');
+        expect(oldOrder.invoiceNumber).toMatch(/^FAC-\d{4}-\d{6}$/);
+        expect(oldOrder.fulfilledAt).toBeInstanceOf(Date);
+
+        const afterA = await getRawProduct(productA._id);
+        expect(afterA.quantity).toBe(1);
+        expect(afterA.stockDiscountedOrderIds.map(String)).toContain(orderId);
+        const afterCoupon = await getRawCoupon(coupon._id);
+        expect(afterCoupon.usedCount).toBe(1);
+        expect(afterCoupon.countedOrderIds.map(String)).toEqual([orderId]);
+        expect((await getRawProduct(productB._id)).quantity).toBe(2);
+        expect(await Order.countDocuments()).toBe(1);
+    });
+
+    test('al cambiar el carrito no se libera si Stripe no confirma la caducidad; se reintenta después', async () => {
+        const productA = await createProduct({ name: 'Producto A', price: 100, quantity: 1 });
+        const productB = await createProduct({ name: 'Producto B', price: 50, quantity: 2 });
+        const coupon = await createCoupon({ code: 'DIEZ', usageLimit: 1 });
+
+        const first = await createCheckout(productA, { couponCode: 'DIEZ' }).expect(200);
+        const orderId = first.body.orderId;
+
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        stripeService.retrieveCheckoutSession.mockRejectedValueOnce(new Error('Stripe caído'));
+
+        const failed = await createCheckout(productB, { couponCode: 'DIEZ' }).expect(503);
+        expect(failed.body.code).toBe('CHECKOUT_STATE_UNKNOWN');
+        expect(failed.body.msg).toMatch(/comprobar el estado del pago anterior/i);
+        expect(JSON.stringify(failed.body)).not.toMatch(/stack|Mongo|Error:/i);
+
+        let oldOrder = await getInternalOrder(orderId);
+        expect(oldOrder.paymentStatus).toBe('pendiente');
+        expect(oldOrder.reservationStatus).toBe('active');
+        expect((await getRawProduct(productA._id)).quantity).toBe(0);
+        expect((await getRawCoupon(coupon._id)).usedCount).toBe(1);
+        expect((await getRawProduct(productB._id)).quantity).toBe(2);
+        expect(await Order.countDocuments()).toBe(1);
+
+        // Si caducar falla y Stripe sigue sin confirmar la caducidad, tampoco se libera.
+        stripeService.retrieveCheckoutSession.mockResolvedValue({
+            id: first.body.sessionId,
+            status: 'open',
+            payment_status: 'unpaid'
+        });
+        stripeService.expireCheckoutSession.mockRejectedValueOnce(new Error('timeout'));
+        const failedExpire = await createCheckout(productB, { couponCode: 'DIEZ' }).expect(503);
+        expect(failedExpire.body.code).toBe('CHECKOUT_STATE_UNKNOWN');
+        expect((await getRawProduct(productA._id)).quantity).toBe(0);
+        oldOrder = await getInternalOrder(orderId);
+        expect(oldOrder.reservationStatus).toBe('active');
+
+        // Cuando Stripe confirma la caducidad, se libera y se crea el pedido nuevo.
+        stripeService.expireCheckoutSession.mockResolvedValueOnce({
+            id: first.body.sessionId,
+            status: 'expired',
+            payment_status: 'unpaid'
+        });
+        const changed = await createCheckout(productB, { couponCode: 'DIEZ' }).expect(200);
+        expect(changed.body.orderId).not.toBe(orderId);
+        expect(stripeService.expireCheckoutSession).toHaveBeenCalledWith(first.body.sessionId);
+        oldOrder = await getInternalOrder(orderId);
+        expect(oldOrder.paymentStatus).toBe('rechazado');
+        expect(oldOrder.reservationStatus).toBe('released');
+        expect((await getRawProduct(productA._id)).quantity).toBe(1);
+        expect((await getRawProduct(productB._id)).quantity).toBe(1);
+        expect((await getRawCoupon(coupon._id)).usedCount).toBe(1);
+        expect((await getRawCoupon(coupon._id)).reservedOrderIds.map(String)).toEqual([changed.body.orderId]);
+        expect(await Order.countDocuments()).toBe(2);
+        expect(errorSpy).toHaveBeenCalled();
+        expect(warnSpy).toHaveBeenCalled();
+    });
+
+    test('la limpieza libera reservas de pedidos que el administrador pasó a rechazado y pregunta antes a Stripe', async () => {
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const coupon = await createCoupon({ code: 'DIEZ', usageLimit: 1 });
+        const created = await createCheckout(product, { couponCode: 'DIEZ' }).expect(200);
+        const orderId = created.body.orderId;
+
+        // El administrador cambia el estado de pago a mano mientras la reserva sigue viva.
+        await request(app)
+            .put(`/api/order/${orderId}/payment`)
+            .set('x-auth-token', adminToken)
+            .send({ paymentStatus: 'rechazado' })
+            .expect(200);
+        expect((await getInternalOrder(orderId)).paymentStatus).toBe('rechazado');
+        expect((await getRawProduct(product._id)).quantity).toBe(0);
+
+        const results = await releaseExpiredReservations();
+        expect(results).toEqual([{ orderId, outcome: 'released_expired_session' }]);
+        expect(stripeService.retrieveCheckoutSession).toHaveBeenCalledWith(created.body.sessionId);
+        expect(stripeService.expireCheckoutSession).toHaveBeenCalledWith(created.body.sessionId);
+
+        const order = await getInternalOrder(orderId);
+        expect(order.paymentStatus).toBe('rechazado');
+        expect(order.reservationStatus).toBe('released');
+        expect((await getRawProduct(product._id)).quantity).toBe(1);
+        expect((await getRawCoupon(coupon._id)).usedCount).toBe(0);
+        expect((await getRawCoupon(coupon._id)).reservedOrderIds || []).toHaveLength(0);
+
+        // Si Stripe dice que sí se pagó, se finaliza en vez de liberar.
+        const product2 = await createProduct({ name: 'Pagado a mano rechazado', price: 100, quantity: 1 });
+        const created2 = await createCheckout(product2, { token: otherToken }).expect(200);
+        const orderId2 = created2.body.orderId;
+        await request(app)
+            .put(`/api/order/${orderId2}/payment`)
+            .set('x-auth-token', adminToken)
+            .send({ paymentStatus: 'rechazado' })
+            .expect(200);
+        stripeService.retrieveCheckoutSession.mockResolvedValueOnce({
+            id: created2.body.sessionId,
+            status: 'complete',
+            payment_status: 'paid',
+            amount_total: 10000,
+            currency: 'eur',
+            payment_intent: 'pi_test_1',
+            metadata: { orderId: orderId2 }
+        });
+
+        const secondResults = await releaseExpiredReservations();
+        expect(secondResults).toEqual([{ orderId: orderId2, outcome: 'paid' }]);
+        const paid = await getInternalOrder(orderId2);
+        expect(paid.paymentStatus).toBe('pagado');
+        expect(paid.reservationStatus).toBe('confirmed');
+        expect(paid.invoiceNumber).toBeTruthy();
+        expect(paid.fulfilledAt).toBeInstanceOf(Date);
+        expect((await getRawProduct(product2._id)).quantity).toBe(0);
     });
 
     test('la limpieza arranca al reiniciar el servidor y encuentra las reservas vencidas', async () => {

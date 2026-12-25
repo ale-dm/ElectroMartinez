@@ -12,6 +12,10 @@ const buildCheckoutSessionExpiresAt = (now = Date.now()) => (
     Math.floor(now / 1000) + CHECKOUT_SESSION_TTL_SECONDS
 );
 
+const buildCheckoutSessionExpiresAtDate = (now = Date.now()) => (
+    new Date(now + CHECKOUT_SESSION_TTL_SECONDS * 1000)
+);
+
 const buildReservedUntil = (now = Date.now()) => new Date(now + RESERVATION_TTL_MS);
 
 const hasOrderId = (list, orderId) => (
@@ -182,9 +186,17 @@ const releaseOrderReservation = async (orderOrId) => {
 };
 
 const markOrderReservationReleased = async (orderId) => {
-    await Order.updateOne(
+    const rejected = await Order.updateOne(
         { _id: orderId, paymentStatus: 'pendiente' },
         { $set: { paymentStatus: 'rechazado', reservationStatus: 'released' } }
+    );
+    if (rejected.matchedCount) return;
+
+    // El estado de pago ya no era pendiente (por ejemplo, un administrador lo pasó
+    // a rechazado): se marca la reserva como liberada sin tocar un pedido pagado.
+    await Order.updateOne(
+        { _id: orderId, paymentStatus: { $ne: 'pagado' } },
+        { $set: { reservationStatus: 'released' } }
     );
 };
 
@@ -192,6 +204,7 @@ module.exports = {
     CHECKOUT_SESSION_TTL_SECONDS,
     RESERVATION_TTL_MS,
     buildCheckoutSessionExpiresAt,
+    buildCheckoutSessionExpiresAtDate,
     buildReservedUntil,
     reserveOrderReservation,
     releaseOrderReservation,
