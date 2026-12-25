@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
+import ConfirmDialog from '../ConfirmDialog';
 
 const ProductReviews = ({ productId }) => {
     const { isAuthenticated, user } = useSelector(state => state.auth);
@@ -15,6 +16,7 @@ const ProductReviews = ({ productId }) => {
         comment: ''
     });
     const [submitting, setSubmitting] = useState(false);
+    const [reviewToDelete, setReviewToDelete] = useState(null);
 
     useEffect(() => {
         fetchReviews();
@@ -100,10 +102,6 @@ const ProductReviews = ({ productId }) => {
     };
 
     const handleDelete = async (reviewId) => {
-        if (!window.confirm('¿Estás seguro de eliminar esta reseña?')) {
-            return;
-        }
-
         try {
             const config = {
                 headers: {
@@ -314,7 +312,7 @@ const ProductReviews = ({ productId }) => {
                                     </p>
                                     {user?._id === review.user?._id && (
                                         <button
-                                            onClick={() => handleDelete(review._id)}
+                                            onClick={() => setReviewToDelete(review._id)}
                                             className='text-red-600 hover:text-red-800 text-sm mt-1'
                                         >
                                             Eliminar
@@ -339,6 +337,15 @@ const ProductReviews = ({ productId }) => {
                     ))}
                 </div>
             )}
+
+            <ConfirmDialog
+                open={reviewToDelete !== null}
+                title='Eliminar reseña'
+                message='Se borrará tu reseña de este producto. Esta acción no se puede deshacer.'
+                confirmLabel='Eliminar reseña'
+                onConfirm={() => handleDelete(reviewToDelete)}
+                onClose={() => setReviewToDelete(null)}
+            />
         </div>
     );
 };

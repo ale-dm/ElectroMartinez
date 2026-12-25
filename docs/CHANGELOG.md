@@ -2,6 +2,12 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (confirmaciones con el aspecto de la tienda)
+
+- Fix #11: los cuatro avisos `window.confirm` (vaciar carrito, eliminar todos los favoritos, eliminar una reseña y recalcular descuentos) pasan a una ventana propia hecha con el `<dialog>` del navegador (`client/src/components/ConfirmDialog.jsx`), sin librería nueva. No queda ningún `window.confirm` en `client/`.
+- Cada ventana explica qué va a pasar y tiene «Cancelar» y un botón con el nombre de la acción. Al abrirse el foco va a «Cancelar», no al botón que actúa; se cierra con Escape y con «Cancelar» sin hacer nada, y se puede volver a abrir. Pulsar dos veces el botón de confirmar no lanza la acción dos veces, y si falla se muestra el error como antes (toast en cada pantalla). En móvil de 320 px y girado los botones se apilan y el contenido se desplaza si hace falta.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `grep` sin `window.confirm` en `client/src`; no hay tests en `client/`. Prueba a mano apuntada en `docs/planificacion/TAREAS.md` (T-12 y T-13).
+
 ## 2026-12-25 (móvil: filtros, tarjetas y ficha)
 
 - Fix #4: en `/shop` móvil los filtros empiezan cerrados detrás de un botón «Filtros» que dice cuántos hay puestos. El panel se abre y cierra con teclado (`aria-expanded`, foco al abrir y al cerrar y Escape) y se cierra al pasar a escritorio; en `lg` el lateral queda como estaba. Al entrar con filtros en la URL se aplican y cuentan, y sin resultados con filtros puestos se explica y aparece «Quitar filtros». El buscador y la URL de #3 no cambian.
