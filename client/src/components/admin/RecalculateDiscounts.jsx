@@ -2,16 +2,14 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 import { toast } from 'react-toastify';
+import ConfirmDialog from '../ConfirmDialog';
 
 const RecalculateDiscounts = () => {
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState(null);
+    const [confirmOpen, setConfirmOpen] = useState(false);
 
     const handleRecalculate = async () => {
-        if (!window.confirm('¿Estás seguro de recalcular los descuentos de todos los productos? Esto actualizará isOnSale y finalPrice según la configuración actual.')) {
-            return;
-        }
-
         setLoading(true);
         setResult(null);
 
@@ -64,7 +62,7 @@ const RecalculateDiscounts = () => {
             </div>
 
             <button
-                onClick={handleRecalculate}
+                onClick={() => setConfirmOpen(true)}
                 disabled={loading}
                 className='w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-bold py-4 px-6 rounded-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg'
             >
@@ -90,6 +88,15 @@ const RecalculateDiscounts = () => {
                 <strong>Nota técnica:</strong> Este proceso recalcula los campos isOnSale y finalPrice 
                 basándose en discount.active, discount.percentage y las fechas configuradas.
             </div>
+
+            <ConfirmDialog
+                open={confirmOpen}
+                title='Recalcular descuentos'
+                message='Se recalcularán los descuentos de todos los productos y se actualizarán sus precios finales según la configuración actual.'
+                confirmLabel='Recalcular descuentos'
+                onConfirm={handleRecalculate}
+                onClose={() => setConfirmOpen(false)}
+            />
         </div>
     );
 };

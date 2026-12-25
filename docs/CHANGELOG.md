@@ -9,7 +9,13 @@ Cambios por fecha, lo más nuevo arriba.
 - El precio sale del servidor igual que en la tienda (con descuento si lo hay) y los productos sin foto muestran un icono. La lista limita su altura para el teclado del móvil y se adapta a 320 px y a pantalla girada.
 - `GET /api/product/search` acepta `limit` (1 a 100; por defecto 100) y rechaza valores no válidos; se elimina `/api/product/search-suggestions`, que construía la expresión regular sin escapar. La búsqueda sigue escapando símbolos, limitando el término a 100 caracteres y devolviendo errores genéricos. Pruebas nuevas en `server/__tests__/product-search.test.js` para símbolos de expresión regular, límite y precio con descuento.
 - Añadida la dependencia `cmdk` en `client/` para la lista accesible con teclado.
-- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 5 suites y 18 pruebas en verde (incluida `product-search.test.js`, 9/9). No hay tests en `client/`; las pruebas a mano quedan apuntadas en `docs/planificacion/TAREAS.md` (T-12).
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 5 suites y 18 pruebas en verde (incluida `product-search.test.js`, 9/9). No hay tests en `client/`; las pruebas a mano quedan apuntadas en `docs/planificacion/TAREAS.md` (T-14).
+
+## 2026-12-25 (confirmaciones con el aspecto de la tienda)
+
+- Fix #11: los cuatro avisos `window.confirm` (vaciar carrito, eliminar todos los favoritos, eliminar una reseña y recalcular descuentos) pasan a una ventana propia hecha con el `<dialog>` del navegador (`client/src/components/ConfirmDialog.jsx`), sin librería nueva. No queda ningún `window.confirm` en `client/`.
+- Cada ventana explica qué va a pasar y tiene «Cancelar» y un botón con el nombre de la acción. Al abrirse el foco va a «Cancelar», no al botón que actúa; se cierra con Escape y con «Cancelar» sin hacer nada, y se puede volver a abrir. Pulsar dos veces el botón de confirmar no lanza la acción dos veces, y si falla se muestra el error como antes (toast en cada pantalla). En móvil de 320 px y girado los botones se apilan y el contenido se desplaza si hace falta.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `grep` sin `window.confirm` en `client/src`; no hay tests en `client/`. Prueba a mano apuntada en `docs/planificacion/TAREAS.md` (T-12 y T-13).
 
 ## 2026-12-25 (móvil: filtros, tarjetas y ficha)
 
