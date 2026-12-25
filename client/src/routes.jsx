@@ -1,5 +1,5 @@
-import React from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import React, { useLayoutEffect } from 'react';
+import { BrowserRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import Navbar from './components/navbar/Navbar';
 import Footer from './components/Footer';
@@ -36,9 +36,25 @@ import AboutUs from './screens/AboutUs';
 import Contact from './screens/Contact';
 import CookiePolicy from './screens/CookiePolicy';
 
+const ScrollToTopOnNavigate = () => {
+    const { pathname } = useLocation();
+    const navigationType = useNavigationType();
+
+    useLayoutEffect(() => {
+        // Al volver atrás (POP) se respeta la posición del navegador.
+        // Solo se desplaza al inicio cuando cambia la ruta, no al cambiar filtros o parámetros.
+        if (navigationType === 'POP') return;
+        window.scrollTo(0, 0);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pathname]);
+
+    return null;
+};
+
 const AppRoutes = () => {
     return (
         <BrowserRouter>
+            <ScrollToTopOnNavigate />
             <div className="flex flex-col min-h-screen">
                 <Navbar />
                 <CartDrawer />
