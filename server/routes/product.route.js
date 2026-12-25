@@ -204,18 +204,73 @@ router.post('/filter', async (req, res) => {
 // @route   GET api/product/search
 // @desc    Get a list products by search query
 // @access  Public
+const MAX_SEARCH_LENGTH = 100;
+
+const ACCENT_CLASSES = {
+    a: 'aáàäâã',
+    e: 'eéèëê',
+    i: 'iíìïî',
+    o: 'oóòöôõ',
+    u: 'uúùüû',
+    n: 'nñ',
+    c: 'cç'
+};
+
+const buildSearchRegex = (term) => {
+    const normalized = term
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+    const pattern = [...normalized].map((char) => {
+        const variants = ACCENT_CLASSES[char];
+        if (variants) {
+            return `[${variants}]`;
+        }
+        return char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('');
+
+    return new RegExp(pattern, 'i');
+};
+
 router.get('/search', async (req, res) => {
-    const query = {};
-    if (req.query.search) {
-        query.name = { $regex: req.query.search, $options: 'i' };
+    const { search } = req.query;
+
+    if (search !== undefined && typeof search !== 'string') {
+        return res.status(400).json({ error: 'El parámetro de búsqueda no es válido' });
+    }
+
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (!term) {
+        return res.json([]);
+    }
+
+    if (term.length > MAX_SEARCH_LENGTH) {
+        return res.status(400).json({ error: 'El término de búsqueda es demasiado largo' });
     }
 
     try {
-        const products = await Product.find(query).select('-photo');
+        const searchRegex = buildSearchRegex(term);
+        const Category = require('../models/Category');
+        const categories = await Category.find({ name: searchRegex }).select('_id').lean();
+        const categoryIds = categories.map((category) => category._id);
+
+        const query = {
+            $or: [
+                { name: searchRegex },
+                { brand: searchRegex },
+                ...(categoryIds.length > 0 ? [{ category: { $in: categoryIds } }] : [])
+            ]
+        };
+
+        const products = await Product.find(query)
+            .select('-photo')
+            .populate('category');
+
         res.json(products);
     } catch (error) {
-        console.log(error);
-        res.status(500).send('Server Error');
+        console.error('Error al buscar productos:', error);
+        res.status(500).json({ error: 'Error al buscar productos' });
     }
 });
 

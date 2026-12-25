@@ -6,7 +6,6 @@ import { URLDevelopment } from '../../helpers/URL';
 const GET_PRODUCTS = 'GET_PRODUCTS';
 const GET_PRODUCT = 'GET_PRODUCT';
 const FILTER_PRODUCTS = 'FILTER_PRODUCTS';
-const SEARCH_PRODUCTS = 'SEARCH_PRODUCTS';
 const SET_LOADING = 'SET_LOADING';
 const PRODUCT_ERROR = 'PRODUCT_ERROR';
 const CLEAR_PRODUCT = 'CLEAR_PRODUCT';
@@ -47,7 +46,6 @@ export default function productReducer(state = initialState, action) {
                 error: null
             };
         case FILTER_PRODUCTS:
-        case SEARCH_PRODUCTS:
             return {
                 ...state,
                 products: payload,
@@ -131,26 +129,6 @@ export const filterProducts = (filters) => async (dispatch) => {
             payload: error.message
         });
         toast.error('Error al filtrar productos');
-    }
-};
-
-export const searchProducts = (searchTerm) => async (dispatch) => {
-    dispatch({ type: SET_LOADING });
-
-    try {
-        const res = await axios.get(`${URLDevelopment}/api/product/search?search=${searchTerm}`);
-        
-        dispatch({
-            type: SEARCH_PRODUCTS,
-            payload: res.data
-        });
-    } catch (error) {
-        console.error('Search products error:', error);
-        dispatch({
-            type: PRODUCT_ERROR,
-            payload: error.message
-        });
-        toast.error('Error al buscar productos');
     }
 };
 

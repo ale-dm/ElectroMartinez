@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { connect, useDispatch } from 'react-redux';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
-import { searchProducts } from '../../data/reducers/product';
 
-const SearchBar = ({ searchProducts }) => {
+const SearchBar = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -90,10 +88,10 @@ const SearchBar = ({ searchProducts }) => {
   };
 
   const handleSearch = (term) => {
-    if (term.trim()) {
-      saveRecentSearch(term);
-      searchProducts(term);
-      navigate('/shop');
+    const trimmed = term.trim();
+    if (trimmed) {
+      saveRecentSearch(trimmed);
+      navigate(`/shop?q=${encodeURIComponent(trimmed)}`);
       setSearchTerm('');
       setShowSuggestions(false);
     }
@@ -285,4 +283,4 @@ const SearchBar = ({ searchProducts }) => {
   );
 };
 
-export default connect(null, { searchProducts })(SearchBar);
+export default SearchBar;
