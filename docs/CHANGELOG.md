@@ -2,6 +2,12 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (barra móvil: cierre del menú y legibilidad)
+
+- Fix #13: en móvil, el menú de la barra se cierra al pulsar cualquier opción que navegue (incluidas las de notificaciones, «Mi Cuenta», «Login», «Register» y «Salir»), al pulsar la opción de la página actual, al abrir el carrito y al volver atrás o adelante con el navegador.
+- «Login», «Register» y «Mi Cuenta» llevan `text-white` en la barra, como «Inicio» y «Productos», y conservan el `hover:text-primary`. Sin cambios en `Button` para el resto de la web.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde; revisión a mano del diff (no hay tests en `client/`).
+
 ## 2026-12-25 (carrito: existencias reales y scroll al navegar)
 
 - Fix #7: el carrito guarda las existencias reales (`stock`) y no la cantidad añadida. Al añadir dos veces el mismo producto suma sin pasar de las existencias, y un cambio de cantidad nunca deja 0, negativos ni NaN. Un producto sin existencias no se añade.

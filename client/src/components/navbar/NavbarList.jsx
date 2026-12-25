@@ -7,7 +7,7 @@ import NotificationBell from './NotificationBell';
 import { logout } from '../../data/reducers/auth';
 import { selectCartItemsCount, toggleDrawer } from '../../data/reducers/cart';
 
-const NavbarList = ({ logout, isAuth, user, favorites, cartItemsCount }) => {
+const NavbarList = ({ logout, isAuth, user, favorites, cartItemsCount, onCloseMenu }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const dispatch = useDispatch();
@@ -22,10 +22,20 @@ const NavbarList = ({ logout, isAuth, user, favorites, cartItemsCount }) => {
 
     const handleCartClick = () => {
         dispatch(toggleDrawer(true));
+        if (onCloseMenu) onCloseMenu();
+    };
+
+    const handleListClick = (event) => {
+        if (event.target.closest('a') && onCloseMenu) {
+            onCloseMenu();
+        }
     };
 
     return (
-        <ul className='font-bold flex-wrap flex md:mr-5 flex-col md:flex-row text-center gap-4'>
+        <ul
+            className='font-bold flex-wrap flex md:mr-5 flex-col md:flex-row text-center gap-4'
+            onClick={handleListClick}
+        >
             <NavItem link='/' name='Inicio' listStyle={`${isActive('/') || 'text-white hover:text-primary'}`} />
             <NavItem link='/shop' name='Productos' listStyle={`${isActive('/shop') || 'text-white hover:text-primary'}`} />
             
@@ -80,7 +90,7 @@ const NavbarList = ({ logout, isAuth, user, favorites, cartItemsCount }) => {
             {isAuth && user && user.role !== 1 && (
                 <Button
                     title='Mi Cuenta'
-                    moreStyle='hover:text-primary'
+                    moreStyle='text-white hover:text-primary'
                     isButton={false}
                     href='/dashboard/user'
                 />
@@ -94,6 +104,7 @@ const NavbarList = ({ logout, isAuth, user, favorites, cartItemsCount }) => {
                     action={() => {
                         logout();
                         navigate('/');
+                        if (onCloseMenu) onCloseMenu();
                     }}
                 />
             )}
@@ -103,13 +114,13 @@ const NavbarList = ({ logout, isAuth, user, favorites, cartItemsCount }) => {
                 <>
                     <Button
                         title='Login'
-                        moreStyle='hover:text-primary'
+                        moreStyle='text-white hover:text-primary'
                         isButton={false}
                         href='/login'
                     />
                     <Button
                         title='Register'
-                        moreStyle='hover:text-primary'
+                        moreStyle='text-white hover:text-primary'
                         isButton={false}
                         href='/register'
                     />
