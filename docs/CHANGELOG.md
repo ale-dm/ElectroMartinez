@@ -2,6 +2,14 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (buscador: filtrado real y búsqueda en la URL)
+
+- Fix #3: buscar desde la cabecera lleva a `/shop?q=...` y la tienda muestra solo los productos que coinciden, con el texto buscado visible y un botón para quitarlo. La URL es la fuente de verdad: funciona al recargar, compartir y con atrás/adelante, y buscar otra cosa estando en la tienda cambia los resultados.
+- Filtros y orden se aplican sobre los resultados de búsqueda; una respuesta lenta anterior no pisa a otra más nueva. Si la búsqueda devuelve productos pero los filtros activos los ocultan, se dice y se ofrece «Quitar filtros», que deja la búsqueda y limpia los filtros de la URL y del panel lateral. Sin resultados se indica, y si falla la petición se muestra un error con reintento en vez del catálogo entero. La búsqueda vacía o de solo espacios muestra la tienda completa sin etiqueta. Mensajes, contador y etiqueta se ajustan en móvil de 320 px con textos largos.
+- `GET /api/product/search` valida el parámetro `search` (tipo y máximo 100 caracteres), escapa símbolos de expresión regular y busca por nombre, marca y nombre de categoría sin distinguir tildes ni mayúsculas en los dos sentidos. Los errores devuelven un mensaje genérico sin datos internos.
+- Prueba nueva `server/__tests__/product-search.test.js`: antes del arreglo fallaban sus 6 casos; después pasan 6/6 con `NODE_ENV=test npx jest __tests__/product-search.test.js --runInBand --forceExit` desde `server/` usando `mongodb-memory-server` y datos de prueba, sin leer `.env` ni usar claves reales. El resto de la batería del servidor sigue pendiente de E-01 y el CI no ejecuta tests del servidor.
+- Comprobado: `node --check` de los ficheros del servidor tocados y `(cd client && nice -n 19 npm run build)` en verde. Probado a mano queda apuntado en `docs/planificacion/TAREAS.md`.
+
 ## 2026-12-25 (barra móvil: cierre del menú y legibilidad)
 
 - Fix #13: en móvil, el menú de la barra se cierra al pulsar cualquier opción que navegue (incluidas las de notificaciones, «Mi Cuenta», «Login», «Register» y «Salir»), al pulsar la opción de la página actual, al abrir el carrito y al volver atrás o adelante con el navegador.

@@ -28,6 +28,12 @@ const FilterSidebar = ({ onFilterChange, currentFilters }) => {
         fetchColors();
     }, []);
 
+    useEffect(() => {
+        if (currentFilters && currentFilters.priceRange) {
+            setPriceRange(currentFilters.priceRange);
+        }
+    }, [currentFilters?.priceRange?.min, currentFilters?.priceRange?.max]);
+
     const fetchCategories = async () => {
         try {
             const res = await axios.get(`${URLDevelopment}/api/category/all`);

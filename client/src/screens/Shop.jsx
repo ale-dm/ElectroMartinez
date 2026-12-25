@@ -1,27 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { connect } from 'react-redux';
 import { useSearchParams } from 'react-router-dom';
+import axios from 'axios';
 import Container from '../components/container/Container';
 import ProductCard from '../components/products/ProductCard';
 import FilterSidebar from '../components/filters/FilterSidebar';
 import SEO from '../components/SEO';
 import { getProducts } from '../data/reducers/product';
+import { URLDevelopment } from '../helpers/URL';
+
+const getDefaultFilters = () => ({
+    category: null,
+    brand: null,
+    tags: [],
+    colors: [],
+    minRating: null,
+    condition: null,
+    availability: null,
+    priceRange: { min: 0, max: 10000 }
+});
 
 const Shop = ({ getProducts, products, loading }) => {
     const [searchParams, setSearchParams] = useSearchParams();
+    const q = (searchParams.get('q') || '').trim();
+    const isSearching = q.length > 0;
     const [sortBy, setSortBy] = useState('createdAt');
     const [order, setOrder] = useState('desc');
-    const [filters, setFilters] = useState({
-        category: null,
-        brand: null,
-        tags: [],
-        colors: [],
-        minRating: null,
-        condition: null,
-        availability: null,
-        priceRange: { min: 0, max: 10000 }
-    });
-    const [filteredProducts, setFilteredProducts] = useState([]);
+    const [filters, setFilters] = useState(getDefaultFilters);
+    const [searchState, setSearchState] = useState({ query: '', results: [], loading: false, error: null });
+    const [retryToken, setRetryToken] = useState(0);
 
     // Cargar filtros desde URL al montar
     useEffect(() => {
@@ -46,13 +53,66 @@ const Shop = ({ getProducts, products, loading }) => {
     }, []);
 
     useEffect(() => {
-        getProducts(sortBy, order, 100);
-    }, [getProducts, sortBy, order]);
+        if (!isSearching) {
+            getProducts(sortBy, order, 100);
+        }
+    }, [isSearching, getProducts, sortBy, order]);
 
     useEffect(() => {
-        // Actualizar URL con filtros
+        if (!isSearching) {
+            setSearchState({ query: '', results: [], loading: false, error: null });
+            return;
+        }
+
+        let active = true;
+        const controller = new AbortController();
+
+        setSearchState({ query: q, results: [], loading: true, error: null });
+
+        axios.get(`${URLDevelopment}/api/product/search`, {
+            params: { search: q },
+            signal: controller.signal
+        })
+            .then((res) => {
+                if (!active) return;
+                setSearchState({
+                    query: q,
+                    results: Array.isArray(res.data) ? res.data : [],
+                    loading: false,
+                    error: null
+                });
+            })
+            .catch((error) => {
+                if (!active || axios.isCancel(error) || error.code === 'ERR_CANCELED') return;
+                setSearchState({
+                    query: q,
+                    results: [],
+                    loading: false,
+                    error: 'No se ha podido realizar la búsqueda. Comprueba tu conexión e inténtalo de nuevo.'
+                });
+            });
+
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [isSearching, q, retryToken]);
+
+    const searchPending = isSearching && (searchState.query !== q || searchState.loading);
+    const searchError = isSearching && searchState.query === q ? searchState.error : null;
+
+    const baseProducts = useMemo(() => {
+        if (!isSearching) return products;
+        if (searchState.query !== q || searchState.error) return [];
+        return searchState.results;
+    }, [isSearching, products, searchState, q]);
+
+    const baseLoading = isSearching ? searchPending : loading;
+
+    useEffect(() => {
+        // Actualizar URL con filtros y búsqueda
         const params = new URLSearchParams();
-        
+        if (q) params.set('q', q);
         if (filters.category) params.set('category', filters.category);
         if (filters.brand) params.set('brand', filters.brand);
         if (filters.tags && filters.tags.length > 0) params.set('tags', filters.tags.join(','));
@@ -61,9 +121,10 @@ const Shop = ({ getProducts, products, loading }) => {
         if (filters.minRating) params.set('minRating', filters.minRating.toString());
         
         setSearchParams(params, { replace: true });
+    }, [filters, q]);
 
-        // Aplicar filtros
-        let filtered = [...products];
+    const filteredProducts = useMemo(() => {
+        let filtered = [...baseProducts];
 
         // Filtro por categoría
         if (filters.category) {
@@ -112,8 +173,34 @@ const Shop = ({ getProducts, products, loading }) => {
             return finalPrice >= filters.priceRange.min && finalPrice <= filters.priceRange.max;
         });
 
-        setFilteredProducts(filtered);
-    }, [products, filters]);
+        // Ordenar
+        filtered.sort((a, b) => {
+            if (sortBy === 'price') {
+                const priceA = a.finalPrice || a.price || 0;
+                const priceB = b.finalPrice || b.price || 0;
+                return order === 'asc' ? priceA - priceB : priceB - priceA;
+            }
+            if (sortBy === 'name') {
+                const comparison = (a.name || '').localeCompare(b.name || '', 'es', { sensitivity: 'base' });
+                return order === 'asc' ? comparison : -comparison;
+            }
+            const dateA = new Date(a.createdAt || 0).getTime();
+            const dateB = new Date(b.createdAt || 0).getTime();
+            return order === 'asc' ? dateA - dateB : dateB - dateA;
+        });
+
+        return filtered;
+    }, [baseProducts, filters, sortBy, order]);
+
+    const clearSearch = () => {
+        const params = new URLSearchParams(searchParams);
+        params.delete('q');
+        setSearchParams(params);
+    };
+
+    const clearFilters = () => {
+        setFilters(getDefaultFilters());
+    };
 
     const handleSortChange = (e) => {
         const value = e.target.value;
@@ -164,12 +251,35 @@ const Shop = ({ getProducts, products, loading }) => {
 
                         {/* Productos */}
                         <div className='lg:col-span-3'>
+                            {isSearching && (
+                                <div className='flex flex-wrap items-center gap-2 mb-4 min-w-0'>
+                                    <span className='text-gray-600'>Búsqueda:</span>
+                                    <span className='inline-flex items-center gap-1 max-w-full min-w-0 rounded-full bg-primary/20 border border-primary px-3 py-1 text-secondary'>
+                                        <span className='truncate'>{q}</span>
+                                        <button
+                                            type='button'
+                                            onClick={clearSearch}
+                                            aria-label={`Quitar búsqueda ${q}`}
+                                            className='shrink-0 flex items-center justify-center rounded-full hover:bg-primary/40 transition-colors'
+                                        >
+                                            <span className='material-symbols-outlined' style={{ fontSize: '18px' }}>
+                                                close
+                                            </span>
+                                        </button>
+                                    </span>
+                                </div>
+                            )}
+
                             {/* Filtros y Ordenar */}
                             <div className='flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6'>
-                                <div>
-                                    <p className='text-gray-600'>
-                                        {filteredProducts.length} producto{filteredProducts.length !== 1 ? 's' : ''} encontrado{filteredProducts.length !== 1 ? 's' : ''}
-                                    </p>
+                                <div className='min-w-0 max-w-full'>
+                                    {!baseLoading && !searchError && (
+                                        <p className='text-gray-600 break-words'>
+                                            {isSearching
+                                                ? `${filteredProducts.length} resultado${filteredProducts.length !== 1 ? 's' : ''} para «${q}»`
+                                                : `${filteredProducts.length} producto${filteredProducts.length !== 1 ? 's' : ''} encontrado${filteredProducts.length !== 1 ? 's' : ''}`}
+                                        </p>
+                                    )}
                                 </div>
                                 
                                 <div className='flex items-center gap-2'>
@@ -190,17 +300,36 @@ const Shop = ({ getProducts, products, loading }) => {
                             </div>
 
                             {/* Loading */}
-                            {loading && (
+                            {baseLoading && (
                                 <div className='text-center py-12'>
                                     <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '48px'}}>
                                         progress_activity
                                     </span>
-                                    <p className='text-gray-600 mt-4'>Cargando productos...</p>
+                                    <p className='text-gray-600 mt-4'>
+                                        {isSearching ? 'Buscando productos...' : 'Cargando productos...'}
+                                    </p>
+                                </div>
+                            )}
+
+                            {/* Error de búsqueda */}
+                            {!baseLoading && searchError && (
+                                <div className='text-center py-12' role='alert'>
+                                    <span className='material-symbols-outlined text-red-300' style={{fontSize: '80px'}}>
+                                        error
+                                    </span>
+                                    <p className='text-gray-600 mt-4 text-lg'>{searchError}</p>
+                                    <button
+                                        type='button'
+                                        onClick={() => setRetryToken(token => token + 1)}
+                                        className='mt-4 bg-primary hover:bg-yellow-600 text-secondary font-bold px-6 py-2 rounded transition-colors'
+                                    >
+                                        Reintentar
+                                    </button>
                                 </div>
                             )}
 
                             {/* Grid de Productos */}
-                            {!loading && filteredProducts.length > 0 && (
+                            {!baseLoading && !searchError && filteredProducts.length > 0 && (
                                 <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6'>
                                     {filteredProducts.map((product) => (
                                         <ProductCard key={product._id} product={product} />
@@ -209,12 +338,31 @@ const Shop = ({ getProducts, products, loading }) => {
                             )}
 
                             {/* No hay productos */}
-                            {!loading && filteredProducts.length === 0 && (
-                                <div className='text-center py-12'>
+                            {!baseLoading && !searchError && filteredProducts.length === 0 && (
+                                <div className='text-center py-12 min-w-0 max-w-full'>
                                     <span className='material-symbols-outlined text-gray-300' style={{fontSize: '80px'}}>
                                         inventory_2
                                     </span>
-                                    <p className='text-gray-600 mt-4 text-lg'>No hay productos que coincidan con los filtros</p>
+                                    {isSearching && baseProducts.length > 0 ? (
+                                        <>
+                                            <p className='text-gray-600 mt-4 text-lg break-words px-4'>
+                                                Ningún resultado de «{q}» coincide con los filtros
+                                            </p>
+                                            <button
+                                                type='button'
+                                                onClick={clearFilters}
+                                                className='mt-4 bg-primary hover:bg-yellow-600 text-secondary font-bold px-6 py-2 rounded transition-colors'
+                                            >
+                                                Quitar filtros
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <p className='text-gray-600 mt-4 text-lg break-words px-4'>
+                                            {isSearching
+                                                ? `No hay productos que coincidan con «${q}»`
+                                                : 'No hay productos que coincidan con los filtros'}
+                                        </p>
+                                    )}
                                 </div>
                             )}
                         </div>
