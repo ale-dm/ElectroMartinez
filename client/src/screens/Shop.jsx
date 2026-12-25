@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { connect } from 'react-redux';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
@@ -20,6 +20,20 @@ const getDefaultFilters = () => ({
     priceRange: { min: 0, max: 10000 }
 });
 
+const countActiveFilters = (filters) => {
+    if (!filters) return 0;
+    let count = 0;
+    if (filters.category) count += 1;
+    if (filters.brand) count += 1;
+    if (filters.tags?.length) count += filters.tags.length;
+    if (filters.colors?.length) count += filters.colors.length;
+    if (filters.minRating) count += 1;
+    if (filters.condition) count += 1;
+    if (filters.availability) count += 1;
+    if (filters.priceRange && (filters.priceRange.min > 0 || filters.priceRange.max < 10000)) count += 1;
+    return count;
+};
+
 const Shop = ({ getProducts, products, loading }) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const q = (searchParams.get('q') || '').trim();
@@ -27,8 +41,52 @@ const Shop = ({ getProducts, products, loading }) => {
     const [sortBy, setSortBy] = useState('createdAt');
     const [order, setOrder] = useState('desc');
     const [filters, setFilters] = useState(getDefaultFilters);
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const [searchState, setSearchState] = useState({ query: '', results: [], loading: false, error: null });
     const [retryToken, setRetryToken] = useState(0);
+    const filterButtonRef = useRef(null);
+    const filterPanelRef = useRef(null);
+    const filtersWereOpenRef = useRef(false);
+    const activeFilterCount = useMemo(() => countActiveFilters(filters), [filters]);
+
+    useEffect(() => {
+        if (!filtersOpen) return undefined;
+        const panel = filterPanelRef.current;
+        const focusable = panel?.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        focusable?.focus();
+        return undefined;
+    }, [filtersOpen]);
+
+    useEffect(() => {
+        if (filtersOpen) {
+            filtersWereOpenRef.current = true;
+            return;
+        }
+        if (filtersWereOpenRef.current) {
+            filtersWereOpenRef.current = false;
+            filterButtonRef.current?.focus();
+        }
+    }, [filtersOpen]);
+
+    useEffect(() => {
+        if (!filtersOpen) return undefined;
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape') setFiltersOpen(false);
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [filtersOpen]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+        const desktopQuery = window.matchMedia('(min-width: 1024px)');
+        const closeOnDesktop = (event) => {
+            if (event.matches) setFiltersOpen(false);
+        };
+        if (desktopQuery.matches) setFiltersOpen(false);
+        desktopQuery.addEventListener('change', closeOnDesktop);
+        return () => desktopQuery.removeEventListener('change', closeOnDesktop);
+    }, []);
 
     // Cargar filtros desde URL al montar
     useEffect(() => {
@@ -240,9 +298,42 @@ const Shop = ({ getProducts, products, loading }) => {
 
             <Container>
                 <div className='my-8'>
+                    <div className='lg:hidden mb-4'>
+                        <button
+                            ref={filterButtonRef}
+                            type='button'
+                            aria-expanded={filtersOpen}
+                            aria-controls='filtros-panel'
+                            onClick={() => setFiltersOpen(open => !open)}
+                            className='inline-flex items-center gap-2 bg-white border border-gray-300 rounded-lg px-4 py-2 font-medium text-secondary shadow-sm hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary'
+                        >
+                            <span className='material-symbols-outlined' style={{ fontSize: '20px' }} aria-hidden='true'>tune</span>
+                            <span>Filtros</span>
+                            {activeFilterCount > 0 && (
+                                <>
+                                    <span aria-hidden='true' className='inline-flex items-center justify-center min-w-[1.5rem] h-6 px-1.5 rounded-full bg-primary text-secondary text-xs font-bold'>
+                                        {activeFilterCount}
+                                    </span>
+                                    <span className='sr-only'>{`(${activeFilterCount} ${activeFilterCount === 1 ? 'activo' : 'activos'})`}</span>
+                                </>
+                            )}
+                        </button>
+                    </div>
                     <div className='grid grid-cols-1 lg:grid-cols-4 gap-6'>
                         {/* Sidebar de Filtros */}
-                        <div className='lg:col-span-1'>
+                        <div
+                            id='filtros-panel'
+                            ref={filterPanelRef}
+                            className={`${filtersOpen ? 'block' : 'hidden'} lg:block lg:col-span-1`}
+                        >
+                            <button
+                                type='button'
+                                onClick={() => setFiltersOpen(false)}
+                                className='lg:hidden mb-2 inline-flex items-center gap-2 text-sm font-medium text-secondary hover:text-primary'
+                            >
+                                <span className='material-symbols-outlined' style={{ fontSize: '20px' }} aria-hidden='true'>close</span>
+                                Cerrar filtros
+                            </button>
                             <FilterSidebar 
                                 onFilterChange={setFilters}
                                 currentFilters={filters}
@@ -357,11 +448,22 @@ const Shop = ({ getProducts, products, loading }) => {
                                             </button>
                                         </>
                                     ) : (
-                                        <p className='text-gray-600 mt-4 text-lg break-words px-4'>
-                                            {isSearching
-                                                ? `No hay productos que coincidan con «${q}»`
-                                                : 'No hay productos que coincidan con los filtros'}
-                                        </p>
+                                        <>
+                                            <p className='text-gray-600 mt-4 text-lg break-words px-4'>
+                                                {isSearching
+                                                    ? `No hay productos que coincidan con «${q}»`
+                                                    : 'No hay productos que coincidan con los filtros'}
+                                            </p>
+                                            {activeFilterCount > 0 && (
+                                                <button
+                                                    type='button'
+                                                    onClick={clearFilters}
+                                                    className='mt-4 bg-primary hover:bg-yellow-600 text-secondary font-bold px-6 py-2 rounded transition-colors'
+                                                >
+                                                    Quitar filtros
+                                                </button>
+                                            )}
+                                        </>
                                     )}
                                 </div>
                             )}

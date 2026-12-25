@@ -84,13 +84,13 @@ const Home = () => {
                                 to={`/categoria/${category.slug}`}
                                 className='bg-white p-4 rounded-lg shadow hover:shadow-lg transition-shadow'
                             >
-                                <div className='aspect-square flex items-center justify-center mb-3 overflow-hidden rounded-lg'>
+                                <div className='aspect-square flex items-center justify-center mb-3 overflow-hidden rounded-lg bg-white'>
                                     {category.image && category.image.url ? (
                                         <img 
                                             src={category.image.url} 
                                             alt={category.name}
                                             loading="lazy"
-                                            className='w-full h-full object-cover'
+                                            className='w-full h-full object-contain p-2'
                                         />
                                     ) : (
                                         <span className='material-symbols-outlined text-primary' style={{fontSize: '80px'}}>

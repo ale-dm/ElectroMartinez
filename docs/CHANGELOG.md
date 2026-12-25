@@ -2,6 +2,13 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (móvil: filtros, tarjetas y ficha)
+
+- Fix #4: en `/shop` móvil los filtros empiezan cerrados detrás de un botón «Filtros» que dice cuántos hay puestos. El panel se abre y cierra con teclado (`aria-expanded`, foco al abrir y al cerrar y Escape) y se cierra al pasar a escritorio; en `lg` el lateral queda como estaba. Al entrar con filtros en la URL se aplican y cuentan, y sin resultados con filtros puestos se explica y aparece «Quitar filtros». El buscador y la URL de #3 no cambian.
+- Fix #5: las tarjetas de producto muestran la foto entera (`object-contain`) sobre fondo blanco con la misma altura de imagen para todas; etiquetas, corazón y alturas de fila se mantienen, y las fotos de categoría de la portada también dejan de recortarse.
+- Fix #6: la fila de marca, fabricante, modelo y SKU de la ficha pasa a varias líneas en móvil, admite palabras largas sin espacios, se muestra aunque solo quede el SKU y queda igual en escritorio. Las migas de pan y el nombre del producto se parten en varias líneas (también con categorías o palabras largas), y las filas de precio, cantidad, especificaciones y detalles no ensanchan la ficha.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde; revisión del diff (no hay tests en `client/`). Probado a mano queda apuntado en `docs/planificacion/TAREAS.md` (T-09 a T-11).
+
 ## 2026-12-25 (pruebas del servidor en el CI)
 
 - Las pruebas de `server/` arrancan solas con `npm test` (E-01): MongoDB en memoria y claves inventadas, fijadas en `server/pruebas/`. Aunque exista `config/index.env`, no pueden tocar la base de datos, los pagos ni el correo de verdad.

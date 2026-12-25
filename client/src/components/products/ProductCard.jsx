@@ -60,10 +60,10 @@ const ProductCard = ({ product }) => {
                             src={firstImage}
                             alt={name}
                             loading="lazy"
-                            className='w-full h-64 object-cover'
+                            className='w-full h-64 object-contain bg-white p-2'
                         />
                     ) : (
-                        <div className='w-full h-64 bg-gray-100 flex items-center justify-center'>
+                        <div className='w-full h-64 bg-white flex items-center justify-center'>
                             <span className='material-symbols-outlined text-gray-400' style={{fontSize: '80px'}}>
                                 inventory_2
                             </span>

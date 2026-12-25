@@ -156,18 +156,18 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
             {/* Breadcrumb */}
             <div className='bg-gray-100 py-4'>
                 <Container>
-                    <div className='flex items-center gap-2 text-sm'>
-                        <Link to='/' className='text-gray-600 hover:text-primary'>Inicio</Link>
-                        <span className='material-symbols-outlined text-gray-400' style={{fontSize: '16px'}}>chevron_right</span>
-                        <Link to='/shop' className='text-gray-600 hover:text-primary'>Productos</Link>
+                    <div className='flex flex-wrap items-center gap-x-2 gap-y-1 text-sm min-w-0'>
+                        <Link to='/' className='text-gray-600 hover:text-primary shrink-0'>Inicio</Link>
+                        <span className='material-symbols-outlined text-gray-400 shrink-0' style={{fontSize: '16px'}} aria-hidden='true'>chevron_right</span>
+                        <Link to='/shop' className='text-gray-600 hover:text-primary shrink-0'>Productos</Link>
                         {category && (
                             <>
-                                <span className='material-symbols-outlined text-gray-400' style={{fontSize: '16px'}}>chevron_right</span>
-                                <span className='text-gray-600'>{category.name}</span>
+                                <span className='material-symbols-outlined text-gray-400 shrink-0' style={{fontSize: '16px'}} aria-hidden='true'>chevron_right</span>
+                                <span className='text-gray-600 min-w-0 max-w-full break-words'>{category.name}</span>
                             </>
                         )}
-                        <span className='material-symbols-outlined text-gray-400' style={{fontSize: '16px'}}>chevron_right</span>
-                        <span className='text-secondary font-medium'>{name}</span>
+                        <span className='material-symbols-outlined text-gray-400 shrink-0' style={{fontSize: '16px'}} aria-hidden='true'>chevron_right</span>
+                        <span className='text-secondary font-medium min-w-0 max-w-full break-words'>{name}</span>
                     </div>
                 </Container>
             </div>
@@ -229,32 +229,32 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                         <div className='lg:col-span-2 space-y-6'>
                             {/* Header */}
                             <div className='bg-white rounded-lg shadow-lg p-6'>
-                                <div className='flex items-start justify-between mb-4'>
-                                    <div className='flex items-center gap-2 flex-wrap'>
+                                <div className='flex items-start justify-between gap-2 mb-4'>
+                                    <div className='flex items-center gap-2 flex-wrap flex-1 min-w-0'>
                                         {category && (
-                                            <span className='inline-block bg-secondary text-white px-4 py-1 rounded-full text-sm font-bold'>
+                                            <span className='inline-block bg-secondary text-white px-4 py-1 rounded-full text-sm font-bold max-w-full break-words'>
                                                 {category.name}
                                             </span>
                                         )}
                                         {condition && condition !== 'nuevo' && (
-                                            <span className='inline-block bg-blue-500 text-white px-3 py-1 rounded-full text-xs font-bold uppercase'>
+                                            <span className='inline-block bg-blue-500 text-white px-3 py-1 rounded-full text-xs font-bold uppercase max-w-full break-words'>
                                                 {condition}
                                             </span>
                                         )}
                                     </div>
-                                    <FavoriteButton product={product} className='shadow-lg' />
+                                    <FavoriteButton product={product} className='shadow-lg shrink-0' />
                                 </div>
                                 
-                                <h1 className='text-3xl md:text-4xl font-bold text-secondary mb-2'>
+                                <h1 className='text-3xl md:text-4xl font-bold text-secondary mb-2 break-words'>
                                     {name}
                                 </h1>
 
-                                {(brand || manufacturer || model) && (
-                                    <div className='flex items-center gap-4 text-sm text-gray-600 mb-4'>
-                                        {brand && <span><strong>Marca:</strong> {brand}</span>}
-                                        {manufacturer && <span><strong>Fabricante:</strong> {manufacturer}</span>}
-                                        {model && <span><strong>Modelo:</strong> {model}</span>}
-                                        {sku && <span className='text-gray-400'>SKU: {sku}</span>}
+                                {(brand || manufacturer || model || sku) && (
+                                    <div className='flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600 mb-4 min-w-0'>
+                                        {brand && <span className='min-w-0 max-w-full break-words'><strong>Marca:</strong> {brand}</span>}
+                                        {manufacturer && <span className='min-w-0 max-w-full break-words'><strong>Fabricante:</strong> {manufacturer}</span>}
+                                        {model && <span className='min-w-0 max-w-full break-words'><strong>Modelo:</strong> {model}</span>}
+                                        {sku && <span className='min-w-0 max-w-full break-words text-gray-400'>SKU: {sku}</span>}
                                     </div>
                                 )}
 
@@ -282,7 +282,7 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                                 </span>
                                                 <span className='text-sm text-gray-600'>de descuento</span>
                                             </div>
-                                            <div className='flex items-baseline gap-4'>
+                                            <div className='flex flex-wrap items-baseline gap-4'>
                                                 <span className='text-2xl text-gray-400 line-through'>
                                                     {price.toFixed(2)}€
                                                 </span>
@@ -295,14 +295,14 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                             </p>
                                         </div>
                                     ) : (
-                                        <div className='flex items-baseline gap-3'>
+                                        <div className='flex flex-wrap items-baseline gap-3'>
                                             <span className='text-5xl font-bold text-primary'>{displayPrice.toFixed(2)}€</span>
                                             <span className='text-gray-500'>IVA incluido</span>
                                         </div>
                                     )}
                                 </div>
 
-                                <div className='flex items-center gap-3 mb-6'>
+                                <div className='flex flex-wrap items-center gap-3 mb-6'>
                                     {stock > 0 ? (
                                         <span className='flex items-center gap-1 text-green-600'>
                                             <span className='material-symbols-outlined' style={{fontSize: '20px'}}>check_circle</span>
@@ -319,7 +319,7 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                 {/* Cantidad y Añadir al carrito */}
                                 {stock > 0 && (
                                     <div className='bg-gray-50 p-6 rounded-lg'>
-                                        <div className='flex items-center gap-4 mb-4'>
+                                        <div className='flex flex-wrap items-center gap-4 mb-4'>
                                             <span className='text-gray-700 font-medium'>Cantidad:</span>
                                             <div className='flex items-center border border-gray-300 rounded-lg'>
                                                 <button
@@ -357,7 +357,7 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                         Descripción
                                     </h2>
                                     <div 
-                                        className='text-gray-700 leading-relaxed prose prose-sm max-w-none'
+                                        className='text-gray-700 leading-relaxed prose prose-sm max-w-none break-words'
                                         dangerouslySetInnerHTML={{ __html: description }}
                                         style={{
                                             fontSize: '15px',
@@ -377,8 +377,8 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                     <ul className='space-y-2'>
                                         {highlights.map((highlight, index) => (
                                             <li key={index} className='flex items-start gap-2 text-gray-700'>
-                                                <span className='material-symbols-outlined text-primary mt-0.5' style={{fontSize: '20px'}}>check_circle</span>
-                                                <span>{highlight}</span>
+                                                <span className='material-symbols-outlined text-primary mt-0.5 shrink-0' style={{fontSize: '20px'}}>check_circle</span>
+                                                <span className='min-w-0 break-words'>{highlight}</span>
                                             </li>
                                         ))}
                                     </ul>
@@ -394,9 +394,9 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                     </h2>
                                     <div className='grid grid-cols-1 gap-2'>
                                         {specifications.map((spec, index) => (
-                                            <div key={index} className='flex justify-between py-2 border-b border-gray-200 last:border-0'>
-                                                <span className='font-medium text-gray-700'>{spec.key}</span>
-                                                <span className='text-gray-600'>{spec.value} {spec.unit}</span>
+                                            <div key={index} className='flex justify-between gap-2 py-2 border-b border-gray-200 last:border-0'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>{spec.key}</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{spec.value} {spec.unit}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -412,45 +412,45 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                     </h2>
                                     <div className='grid grid-cols-1 gap-2'>
                                         {processor && (
-                                            <div className='flex justify-between py-2 border-b border-gray-200'>
-                                                <span className='font-medium text-gray-700'>Procesador</span>
-                                                <span className='text-gray-600'>{processor}</span>
+                                            <div className='flex justify-between gap-2 py-2 border-b border-gray-200'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>Procesador</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{processor}</span>
                                             </div>
                                         )}
                                         {ram && (
-                                            <div className='flex justify-between py-2 border-b border-gray-200'>
-                                                <span className='font-medium text-gray-700'>RAM</span>
-                                                <span className='text-gray-600'>{ram}</span>
+                                            <div className='flex justify-between gap-2 py-2 border-b border-gray-200'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>RAM</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{ram}</span>
                                             </div>
                                         )}
                                         {storage && (
-                                            <div className='flex justify-between py-2 border-b border-gray-200'>
-                                                <span className='font-medium text-gray-700'>Almacenamiento</span>
-                                                <span className='text-gray-600'>{storage}</span>
+                                            <div className='flex justify-between gap-2 py-2 border-b border-gray-200'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>Almacenamiento</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{storage}</span>
                                             </div>
                                         )}
                                         {operatingSystem && (
-                                            <div className='flex justify-between py-2 border-b border-gray-200'>
-                                                <span className='font-medium text-gray-700'>Sistema Operativo</span>
-                                                <span className='text-gray-600'>{operatingSystem}</span>
+                                            <div className='flex justify-between gap-2 py-2 border-b border-gray-200'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>Sistema Operativo</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{operatingSystem}</span>
                                             </div>
                                         )}
                                         {energyClass && (
-                                            <div className='flex justify-between py-2 border-b border-gray-200'>
-                                                <span className='font-medium text-gray-700'>Clase Energética</span>
-                                                <span className='text-gray-600 font-bold'>{energyClass}</span>
+                                            <div className='flex justify-between gap-2 py-2 border-b border-gray-200'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>Clase Energética</span>
+                                                <span className='text-gray-600 font-bold min-w-0 break-words text-right'>{energyClass}</span>
                                             </div>
                                         )}
                                         {warranty && (
-                                            <div className='flex justify-between py-2 border-b border-gray-200'>
-                                                <span className='font-medium text-gray-700'>Garantía</span>
-                                                <span className='text-gray-600'>{warranty}</span>
+                                            <div className='flex justify-between gap-2 py-2 border-b border-gray-200'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>Garantía</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{warranty}</span>
                                             </div>
                                         )}
                                         {connectivity && connectivity.length > 0 && (
-                                            <div className='flex justify-between py-2'>
-                                                <span className='font-medium text-gray-700'>Conectividad</span>
-                                                <span className='text-gray-600'>{connectivity.join(', ')}</span>
+                                            <div className='flex justify-between gap-2 py-2'>
+                                                <span className='font-medium text-gray-700 min-w-0 break-words'>Conectividad</span>
+                                                <span className='text-gray-600 min-w-0 break-words text-right'>{connectivity.join(', ')}</span>
                                             </div>
                                         )}
                                     </div>
