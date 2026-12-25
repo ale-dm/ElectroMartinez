@@ -237,7 +237,7 @@ router.get('/search', async (req, res) => {
 // @route   POST api/product
 // @desc    Create a Product
 // @access  Private Admin
-router.post('/', auth, adminAuth, upload.array('images', 5), async (req, res) => {
+router.post('/', auth, adminAuth, upload.array('images', 5), upload.handleError(5), async (req, res) => {
     try {
         const { name, description, price, category } = req.body;
 
@@ -377,16 +377,7 @@ router.post('/', auth, adminAuth, upload.array('images', 5), async (req, res) =>
     } catch (error) {
         console.error('Error creating product:', error);
         console.error('Error details:', error.message);
-        if (error.errors) {
-            console.error('Validation errors:', JSON.stringify(error.errors, null, 2));
-        }
-        res.status(500).json({ 
-            error: error.message || 'Server error',
-            details: error.errors ? Object.keys(error.errors).map(key => ({
-                field: key,
-                message: error.errors[key].message
-            })) : undefined
-        });
+        res.status(500).json({ error: 'Error al guardar el producto' });
     }
 });
 
@@ -546,7 +537,7 @@ router.delete('/:productId', auth, adminAuth, productById, async (req, res) => {
 // @route   PUT api/product/:productId
 // @desc    Update Single product
 // @access  Private Admin
-router.put('/:productId', auth, adminAuth, productById, upload.array('images', 5), async (req, res) => {
+router.put('/:productId', auth, adminAuth, productById, upload.array('images', 5), upload.handleError(5), async (req, res) => {
     try {
         let product = req.product;
 
@@ -686,16 +677,7 @@ router.put('/:productId', auth, adminAuth, productById, upload.array('images', 5
     } catch (error) {
         console.error('Error updating product:', error);
         console.error('Error details:', error.message);
-        if (error.errors) {
-            console.error('Validation errors:', JSON.stringify(error.errors, null, 2));
-        }
-        res.status(500).json({ 
-            error: error.message || 'Server error',
-            details: error.errors ? Object.keys(error.errors).map(key => ({
-                field: key,
-                message: error.errors[key].message
-            })) : undefined
-        });
+        res.status(500).json({ error: 'Error al actualizar el producto' });
     }
 });
 

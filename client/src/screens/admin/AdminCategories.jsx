@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import Breadcrumbs from '../../components/admin/Breadcrumbs';
 import ConfirmModal from '../../components/admin/ConfirmModal';
+import PhotoDropzone from '../../components/admin/PhotoDropzone';
 import { URLDevelopment } from '../../helpers/URL';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -16,8 +17,10 @@ const AdminCategories = () => {
     const [filterParent, setFilterParent] = useState('root');
     const [expandedCategories, setExpandedCategories] = useState({});
     const [deleteModal, setDeleteModal] = useState({ isOpen: false, categoryId: null, categoryName: '' });
-    const [imageFile, setImageFile] = useState(null);
-    const [imagePreview, setImagePreview] = useState(null);
+    const [imageFiles, setImageFiles] = useState([]);
+    const [imageRemoved, setImageRemoved] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const submittingRef = useRef(false);
     
     const [formData, setFormData] = useState({
         name: '',
@@ -80,8 +83,8 @@ const AdminCategories = () => {
                 isActive: category.isActive !== undefined ? category.isActive : true,
                 image: category.image || null
             });
-            setImagePreview(category.image?.url || null);
-            setImageFile(null);
+            setImageFiles([]);
+            setImageRemoved(false);
         } else {
             setEditingCategory(null);
             setFormData({
@@ -92,8 +95,8 @@ const AdminCategories = () => {
                 isActive: true,
                 image: null
             });
-            setImagePreview(null);
-            setImageFile(null);
+            setImageFiles([]);
+            setImageRemoved(false);
         }
         setShowModal(true);
     };
@@ -109,8 +112,8 @@ const AdminCategories = () => {
             isActive: true,
             image: null
         });
-        setImageFile(null);
-        setImagePreview(null);
+        setImageFiles([]);
+        setImageRemoved(false);
     };
 
     const handleChange = (e) => {
@@ -121,28 +124,22 @@ const AdminCategories = () => {
         });
     };
 
-    const handleImageChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setImageFile(file);
-            setImagePreview(URL.createObjectURL(file));
-        }
-    };
-
-    const handleRemoveImage = () => {
-        setImageFile(null);
-        setImagePreview(null);
-        setFormData({ ...formData, image: null });
+    const handleRemoveExistingImage = () => {
+        setImageRemoved(true);
+        setFormData((prev) => ({ ...prev, image: null }));
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submittingRef.current) return;
         
         if (!formData.name.trim()) {
             toast.error('El nombre de la categoría es obligatorio');
             return;
         }
 
+        submittingRef.current = true;
+        setSaving(true);
         try {
             const form = new FormData();
             form.append('name', formData.name);
@@ -151,8 +148,10 @@ const AdminCategories = () => {
             form.append('order', formData.order);
             form.append('isActive', formData.isActive);
             
-            if (imageFile) {
-                form.append('image', imageFile);
+            if (imageFiles[0]) {
+                form.append('image', imageFiles[0]);
+            } else if (editingCategory && imageRemoved) {
+                form.append('removeImage', 'true');
             }
 
             const token = localStorage.getItem('token');
@@ -176,6 +175,9 @@ const AdminCategories = () => {
         } catch (error) {
             console.error('Error al guardar categoría:', error);
             toast.error(error.response?.data?.error || 'Error al guardar la categoría');
+        } finally {
+            setSaving(false);
+            submittingRef.current = false;
         }
     };
 
@@ -516,38 +518,18 @@ const AdminCategories = () => {
                                 <label className='block text-sm font-medium text-gray-700 mb-2'>
                                     Imagen de la categoría
                                 </label>
-                                {imagePreview ? (
-                                    <div className='relative'>
-                                        <img 
-                                            src={imagePreview} 
-                                            alt='Preview' 
-                                            className='w-full h-48 object-cover rounded-lg'
-                                        />
-                                        <button
-                                            type='button'
-                                            onClick={handleRemoveImage}
-                                            className='absolute top-2 right-2 p-2 bg-red-500 hover:bg-red-600 text-white rounded-full transition-colors'
-                                        >
-                                            <span className='material-symbols-outlined' style={{fontSize: '20px'}}>close</span>
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <div className='border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-primary transition-colors'>
-                                        <input
-                                            type='file'
-                                            accept='image/*'
-                                            onChange={handleImageChange}
-                                            className='hidden'
-                                            id='category-image'
-                                        />
-                                        <label htmlFor='category-image' className='cursor-pointer'>
-                                            <span className='material-symbols-outlined text-gray-400' style={{fontSize: '48px'}}>
-                                                add_photo_alternate
-                                            </span>
-                                            <p className='mt-2 text-sm text-gray-600'>Haz clic para subir una imagen</p>
-                                        </label>
-                                    </div>
-                                )}
+                                <PhotoDropzone
+                                    multiple={false}
+                                    maxFiles={1}
+                                    files={imageFiles}
+                                    onFilesChange={setImageFiles}
+                                    existingImages={formData.image?.url ? [{
+                                        id: formData.image.public_id || formData.image.url,
+                                        url: formData.image.url,
+                                        alt: 'Imagen de la categoría'
+                                    }] : []}
+                                    onRemoveExisting={handleRemoveExistingImage}
+                                />
                             </div>
 
                             {/* Orden y Estado */}
@@ -591,9 +573,10 @@ const AdminCategories = () => {
                                 </button>
                                 <button
                                     type='submit'
-                                    className='px-6 py-2 bg-primary hover:bg-yellow-600 text-white rounded-lg transition-colors'
+                                    disabled={saving}
+                                    className='px-6 py-2 bg-primary hover:bg-yellow-600 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
                                 >
-                                    {editingCategory ? 'Actualizar' : 'Crear'}
+                                    {saving ? 'Guardando...' : (editingCategory ? 'Actualizar' : 'Crear')}
                                 </button>
                             </div>
                         </form>

@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import Breadcrumbs from '../../components/admin/Breadcrumbs';
 import ConfirmModal from '../../components/admin/ConfirmModal';
+import PhotoDropzone from '../../components/admin/PhotoDropzone';
 import { URLDevelopment } from '../../helpers/URL';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -14,8 +15,10 @@ const AdminBrands = () => {
     const [editingBrand, setEditingBrand] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [deleteModal, setDeleteModal] = useState({ isOpen: false, brandId: null, brandName: '' });
-    const [imageFile, setImageFile] = useState(null);
-    const [imagePreview, setImagePreview] = useState(null);
+    const [imageFiles, setImageFiles] = useState([]);
+    const [imageRemoved, setImageRemoved] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const submittingRef = useRef(false);
     
     const [formData, setFormData] = useState({
         name: '',
@@ -68,15 +71,10 @@ const AdminBrands = () => {
                 website: brand.website || '',
                 order: brand.order || 0,
                 isActive: brand.isActive,
-                image: brand.image
+                image: brand.image || null
             });
-            
-            if (brand.image && brand.image.url) {
-                setImagePreview(brand.image.url);
-            } else {
-                setImagePreview(null);
-            }
-            setImageFile(null);
+            setImageFiles([]);
+            setImageRemoved(false);
         } else {
             setEditingBrand(null);
             setFormData({
@@ -87,8 +85,8 @@ const AdminBrands = () => {
                 isActive: true,
                 image: null
             });
-            setImagePreview(null);
-            setImageFile(null);
+            setImageFiles([]);
+            setImageRemoved(false);
         }
         setShowModal(true);
     };
@@ -104,8 +102,8 @@ const AdminBrands = () => {
             isActive: true,
             image: null
         });
-        setImagePreview(null);
-        setImageFile(null);
+        setImageFiles([]);
+        setImageRemoved(false);
     };
 
     const handleChange = (e) => {
@@ -116,32 +114,22 @@ const AdminBrands = () => {
         }));
     };
 
-    const handleImageChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setImageFile(file);
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                setImagePreview(reader.result);
-            };
-            reader.readAsDataURL(file);
-        }
-    };
-
-    const handleRemoveImage = () => {
-        setImageFile(null);
-        setImagePreview(null);
-        setFormData(prev => ({ ...prev, image: null }));
+    const handleRemoveExistingImage = () => {
+        setImageRemoved(true);
+        setFormData((prev) => ({ ...prev, image: null }));
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submittingRef.current) return;
 
         if (!formData.name.trim()) {
             toast.error('El nombre es requerido');
             return;
         }
 
+        submittingRef.current = true;
+        setSaving(true);
         try {
             const token = localStorage.getItem('token');
             const data = new FormData();
@@ -152,8 +140,10 @@ const AdminBrands = () => {
             data.append('order', formData.order);
             data.append('isActive', formData.isActive);
             
-            if (imageFile) {
-                data.append('image', imageFile);
+            if (imageFiles[0]) {
+                data.append('image', imageFiles[0]);
+            } else if (editingBrand && imageRemoved) {
+                data.append('removeImage', 'true');
             }
 
             if (editingBrand) {
@@ -187,6 +177,9 @@ const AdminBrands = () => {
         } catch (error) {
             console.error('Error al guardar marca:', error);
             toast.error(error.response?.data?.error || 'Error al guardar la marca');
+        } finally {
+            setSaving(false);
+            submittingRef.current = false;
         }
     };
 
@@ -458,39 +451,19 @@ const AdminBrands = () => {
                                 <label className='block text-sm font-medium text-gray-700 mb-2'>
                                     Imagen / Logo
                                 </label>
-                                <div className='border-2 border-dashed border-gray-300 rounded-lg p-4'>
-                                    {imagePreview ? (
-                                        <div className='relative'>
-                                            <img
-                                                src={imagePreview}
-                                                alt='Preview'
-                                                className='w-full h-48 object-contain rounded-lg'
-                                            />
-                                            <button
-                                                type='button'
-                                                onClick={handleRemoveImage}
-                                                className='absolute top-2 right-2 bg-red-500 text-white p-2 rounded-full hover:bg-red-600 transition-colors'
-                                            >
-                                                <span className='material-symbols-outlined' style={{fontSize: '20px'}}>delete</span>
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className='text-center'>
-                                            <span className='material-symbols-outlined text-gray-400' style={{fontSize: '48px'}}>
-                                                image
-                                            </span>
-                                            <p className='mt-2 text-sm text-gray-600'>
-                                                Haz clic para subir una imagen
-                                            </p>
-                                        </div>
-                                    )}
-                                    <input
-                                        type='file'
-                                        accept='image/*'
-                                        onChange={handleImageChange}
-                                        className='mt-2 w-full'
-                                    />
-                                </div>
+                                <PhotoDropzone
+                                    multiple={false}
+                                    maxFiles={1}
+                                    files={imageFiles}
+                                    onFilesChange={setImageFiles}
+                                    existingImages={formData.image?.url ? [{
+                                        id: formData.image.public_id || formData.image.url,
+                                        url: formData.image.url,
+                                        alt: 'Imagen de la marca'
+                                    }] : []}
+                                    onRemoveExisting={handleRemoveExistingImage}
+                                    objectFit='contain'
+                                />
                             </div>
 
                             <div className='grid grid-cols-2 gap-4'>
@@ -538,10 +511,11 @@ const AdminBrands = () => {
                                 </button>
                                 <button
                                     type='submit'
-                                    className='px-6 py-2 bg-primary hover:bg-yellow-600 text-white rounded-lg transition-colors flex items-center gap-2'
+                                    disabled={saving}
+                                    className='px-6 py-2 bg-primary hover:bg-yellow-600 text-white rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed'
                                 >
                                     <span className='material-symbols-outlined' style={{fontSize: '20px'}}>save</span>
-                                    {editingBrand ? 'Actualizar' : 'Crear'} Marca
+                                    {saving ? 'Guardando...' : `${editingBrand ? 'Actualizar' : 'Crear'} Marca`}
                                 </button>
                             </div>
                         </form>

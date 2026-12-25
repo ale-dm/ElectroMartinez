@@ -2,6 +2,14 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (panel: fotos arrastrando)
+
+- Parte de #10: los formularios de producto, categoría y marca del panel usan el componente común `client/src/components/admin/PhotoDropzone.jsx` con `react-dropzone` (v20, instalada con `legacy-peer-deps`): se pueden soltar imágenes en la zona o elegir con el botón, ver la miniatura y quitarla antes de guardar. Producto admite hasta 5 imágenes por guardado; categoría y marca una sola.
+- Validación en cliente y servidor con los mismos límites: JPG, PNG, GIF o WEBP, máximo 5 MB por imagen (5 imágenes por guardado en producto, 1 en categoría y marca). Un fichero que no vale o se pasa del máximo se rechaza con un mensaje claro en la zona. Se evita duplicar la misma imagen, soltar fuera de la zona no abre el fichero y las miniaturas liberan su URL al quitarse o cerrar. Editar mantiene las imágenes existentes y guardar sin tocarlas no las borra; en categoría y marca se puede quitar la imagen actual y se borra al guardar.
+- En el servidor `upload` devuelve 400 con mensajes en español para tipo, tamaño y número (las rutas mantienen `auth` y `adminAuth`) y los errores de esas rutas ya no enseñan mensajes internos. Prueba nueva `server/__tests__/upload-validation.test.js` (9/9), que también comprueba que editar sin cambiar la foto la conserva y que quitarla la elimina.
+- Guardar dos veces no duplica: los formularios bloquean el botón y el envío mientras guardan; si falla el guardado se mantiene la selección.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 7 suites y 31 pruebas en verde (incluida `upload-validation.test.js`, 9/9). Pruebas a mano apuntadas en `docs/planificacion/TAREAS.md` (T-19 a T-21).
+
 ## 2026-12-25 (buscador: sugerencias mientras escribes)
 
 - Feature #9: al escribir en el buscador de la cabecera salen debajo hasta 6 productos con foto y precio y la opción «Ver todos los resultados», que lleva a `/shop?q=...`. La lista se maneja con teclado (`cmdk`: flechas y Enter), ratón y dedo; Escape, tocar fuera y cambiar de página la cierran. Al aparecer la lista o cambiar la búsqueda no hay nada resaltado; las flechas o el ratón resaltan un producto y Enter lo elige, y Enter sin nada resaltado hace la búsqueda como antes. El campo vacío o con solo espacios no busca y se mantienen las búsquedas recientes.
