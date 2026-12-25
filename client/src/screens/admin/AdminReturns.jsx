@@ -128,7 +128,7 @@ const AdminReturns = () => {
 
     return (
         <div className='min-h-screen bg-gray-100'>
-            <div className='flex'>
+            <div className='flex flex-col md:flex-row'>
                 <AdminSidebar />
                     
                 <div className='flex-1 p-8'>

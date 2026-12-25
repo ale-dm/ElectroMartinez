@@ -2,12 +2,18 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (panel: menú lateral en móvil)
+
+- En móvil (< `md`) `AdminSidebar` es una barra compacta a todo el ancho (80 px de alto) con un botón «Menú» accesible (`aria-expanded`, `aria-controls`, nombre accesible «Menú») que despliega las 9 secciones; se cierra al navegar y al cambiar de ruta. Medido con `agent-browser` a 390 y 320 px: barra de 390/320 × 80 px; abierta, 649 px de alto con los 9 enlaces dentro del ancho; todos navegan y dejan `aria-expanded=false`. En `md` o más sigue la barra lateral de 256 px con cabecera, enlaces y «Volver a la tienda», con el botón oculto.
+- Productos, formulario de producto, categorías, marcas y pedidos, que ya usaban `flex-col md:flex-row`, quedan con el menú compacto antes del contenido. El título de cada pantalla se ve sin bajar a 390×844 y 320×568 (en 320×568 los títulos quedan entre 304 y 384 px desde arriba) y `scrollWidth` = ancho de pantalla en 390, 320 y 1280 (390/320/1280). En 1280 la barra lateral mide 256 px.
+- Las pantallas que usaban `AdminSidebar` en una fila sin `flex-col` (Dashboard, Análisis de Ventas, detalle de pedido, Cupones y Devoluciones) pasan su contenedor a `flex-col md:flex-row` para que el menú móvil no las empeore; no se toca su contenido. Tras el ajuste: a 390 todas caben (`scrollWidth` 390) y a 320 quedan desbordes propios pequeños en Dashboard (341), Cupones (332) y Análisis de Ventas (326); antes del arreglo daban 565, 1409 y 791 a 390 y 320. Detalle de pedido y Devoluciones caben a 320; en 1280 siguen igual.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde. No hay tests en `client/` ni se ha tocado `server/`.
+
 ## 2026-12-25 (panel: formularios en móvil)
 
 - Fix vista #4: el formulario de producto (nuevo y editar) apila la barra lateral en móvil (`flex-col md:flex-row`), usa `min-w-0` en el contenido principal y padding adaptable (`p-4 sm:p-6 md:p-8`) en la página y el formulario; las tarjetas y el editor de texto parten o ajustan sus barras, las fechas/horas de descuento se apilan y los botones de guardar/cancelar también. Las pestañas se desplazan solo dentro de su fila (`overflow-x-auto`), no arrastran la página y la pestaña activa queda visible al pulsarla. Comprobado con `agent-browser` y datos simulados a 390 y 320 px en las 6 pestañas, en nuevo y editar, y con descuento activo: `scrollWidth` de la página = 390/320, sin campos, botones ni miniaturas fuera de pantalla; la fila de pestañas mide 1317 px dentro de 326/256 px. En escritorio se mantienen los mismos tamaños y disposición (`sm:`/`md:`).
 - Fix vista #4: categorías y marcas tenían el mismo fallo de barra lateral y contenido; se aplica el mismo arreglo de disposición, cabeceras, filtros y modales (paddings adaptables, modal a una columna y botones apilados en móvil). Comprobado a 390 y 320 px: página `scrollWidth` = 390/320 y modal de 358/288 px sin desbordes.
 - Ya pasaba antes de #21: medido con el mismo servidor simulado en el commit anterior (`66f4297`), a 390 y 320 px el formulario de producto daba `scrollWidth` 1567, categorías 1254 y marcas 1208; la disposición y las pestañas no cambiaron en #21 (solo se sustituyó el campo de imágenes por `PhotoDropzone`).
-- Otras pantallas con la misma barra lateral que siguen con desbordamiento horizontal (no tocadas aquí; mismo `scrollWidth` a 390 y 320 px): Dashboard 565 px, Análisis de Ventas 791 px, detalle de pedido 552 px, Cupones 1409 px y Devoluciones 1429 px. Productos y Pedidos (listado) ya caben (390/320).
 - Comprobado: `(cd client && nice -n 19 npm run build)` en verde. No hay tests en `client/` y no se ha tocado `server/`.
 
 ## 2026-12-25 (vista: buscador y acciones del panel)

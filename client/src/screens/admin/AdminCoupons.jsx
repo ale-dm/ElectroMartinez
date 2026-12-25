@@ -170,7 +170,7 @@ const AdminCoupons = () => {
 
     if (loading) {
         return (
-            <div className='flex'>
+            <div className='flex flex-col md:flex-row'>
                 <AdminSidebar />
                 <div className='flex-1 p-8'>
                     <div className='text-center py-20'>
@@ -185,7 +185,7 @@ const AdminCoupons = () => {
     }
 
     return (
-        <div className='flex bg-gray-50 min-h-screen'>
+        <div className='flex flex-col md:flex-row bg-gray-50 min-h-screen'>
             <AdminSidebar />
             
             <div className='flex-1 p-8'>
