@@ -66,7 +66,7 @@ describe('GET /api/product/search', () => {
   });
 
   test('no falla con símbolos de expresión regular', async () => {
-    for (const search of ['(', '+']) {
+    for (const search of ['(', '+', '*', '\\', '[', ')']) {
       const response = await request(app)
         .get('/api/product/search')
         .query({ search })
@@ -133,5 +133,69 @@ describe('GET /api/product/search', () => {
       .expect(400);
 
     expect(response.body).toHaveProperty('error');
+  });
+
+  test('limita el número de resultados al valor pedido', async () => {
+    const category = await Category.findOne({ name: 'Lavadoras' });
+    for (let i = 1; i <= 8; i += 1) {
+      await Product.create({
+        name: `Horno de prueba ${i}`,
+        description: 'Horno para probar el límite',
+        price: 100 + i,
+        category: category._id
+      });
+    }
+
+    const limited = await request(app)
+      .get('/api/product/search')
+      .query({ search: 'Horno de prueba', limit: 6 })
+      .expect(200);
+
+    expect(limited.body).toHaveLength(6);
+
+    const all = await request(app)
+      .get('/api/product/search')
+      .query({ search: 'Horno de prueba' })
+      .expect(200);
+
+    expect(all.body.length).toBeGreaterThan(6);
+  });
+
+  test('rechaza límites no válidos', async () => {
+    for (const limit of ['0', '101', 'abc', '-1']) {
+      const response = await request(app)
+        .get('/api/product/search')
+        .query({ search: 'lavadora', limit })
+        .expect(400);
+
+      expect(response.body).toHaveProperty('error');
+      expect(JSON.stringify(response.body)).not.toMatch(/Mongo|stack|SyntaxError/i);
+    }
+
+    const repeated = await request(app)
+      .get('/api/product/search?search=lavadora&limit=6&limit=7')
+      .expect(400);
+
+    expect(repeated.body).toHaveProperty('error');
+  });
+
+  test('devuelve el precio final con descuento calculado por el servidor', async () => {
+    const category = await Category.findOne({ name: 'Lavadoras' });
+    await Product.create({
+      name: 'Horno con oferta única',
+      description: 'Horno en oferta',
+      price: 200,
+      category: category._id,
+      discount: { active: true, percentage: 25 }
+    });
+
+    const response = await request(app)
+      .get('/api/product/search')
+      .query({ search: 'Horno con oferta única', limit: 6 })
+      .expect(200);
+
+    expect(response.body).toHaveLength(1);
+    expect(response.body[0]).toMatchObject({ price: 200, isOnSale: true, finalPrice: 150 });
+    expect(response.body[0].discount.percentage).toBe(25);
   });
 });

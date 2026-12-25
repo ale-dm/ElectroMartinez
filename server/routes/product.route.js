@@ -46,65 +46,6 @@ router.get('/featured', async (req, res) => {
     }
 });
 
-// @route   GET api/product/search-suggestions
-// @desc    Get search suggestions (products, categories, brands)
-// @access  Public
-router.get('/search-suggestions', async (req, res) => {
-    try {
-        const { q } = req.query;
-        
-        if (!q || q.trim().length < 2) {
-            return res.json([]);
-        }
-
-        const searchRegex = new RegExp(q, 'i');
-        const Category = require('../models/Category');
-        const Brand = require('../models/Brand');
-
-        // Buscar productos (máx 5)
-        const products = await Product.find({
-            $or: [
-                { name: searchRegex },
-                { description: searchRegex },
-                { sku: searchRegex }
-            ],
-            isActive: true
-        })
-            .select('name price images')
-            .limit(5)
-            .lean();
-
-        // Buscar categorías (máx 3)
-        const categories = await Category.find({
-            name: searchRegex,
-            isActive: true
-        })
-            .select('name slug')
-            .limit(3)
-            .lean();
-
-        // Buscar marcas (máx 3)
-        const brands = await Brand.find({
-            name: searchRegex
-        })
-            .select('name')
-            .limit(3)
-            .lean();
-
-        // Combinar resultados
-        const suggestions = [
-            ...products.map(p => ({ ...p, type: 'product' })),
-            ...categories.map(c => ({ ...c, type: 'category' })),
-            ...brands.map(b => ({ ...b, type: 'brand' }))
-        ];
-
-        res.json(suggestions);
-    } catch (error) {
-        console.error('Error al obtener sugerencias:', error);
-        res.status(500).json({ error: 'Error del servidor' });
-    }
-});
-
 // @route   GET api/product/by-category/:slug
 // @desc    Get products by category slug (includes subcategories)
 // @access  Public
@@ -205,6 +146,7 @@ router.post('/filter', async (req, res) => {
 // @desc    Get a list products by search query
 // @access  Public
 const MAX_SEARCH_LENGTH = 100;
+const MAX_SEARCH_RESULTS = 100;
 
 const ACCENT_CLASSES = {
     a: 'aáàäâã',
@@ -234,10 +176,21 @@ const buildSearchRegex = (term) => {
 };
 
 router.get('/search', async (req, res) => {
-    const { search } = req.query;
+    const { search, limit } = req.query;
 
     if (search !== undefined && typeof search !== 'string') {
         return res.status(400).json({ error: 'El parámetro de búsqueda no es válido' });
+    }
+
+    let maxResults = MAX_SEARCH_RESULTS;
+    if (limit !== undefined) {
+        if (typeof limit !== 'string' || !/^\d+$/.test(limit)) {
+            return res.status(400).json({ error: 'El límite de búsqueda no es válido' });
+        }
+        maxResults = Number(limit);
+        if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > MAX_SEARCH_RESULTS) {
+            return res.status(400).json({ error: 'El límite de búsqueda no es válido' });
+        }
     }
 
     const term = typeof search === 'string' ? search.trim() : '';
@@ -265,7 +218,8 @@ router.get('/search', async (req, res) => {
 
         const products = await Product.find(query)
             .select('-photo')
-            .populate('category');
+            .populate('category')
+            .limit(maxResults);
 
         res.json(products);
     } catch (error) {

@@ -2,6 +2,15 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (buscador: sugerencias mientras escribes)
+
+- Feature #9: al escribir en el buscador de la cabecera salen debajo hasta 6 productos con foto y precio y la opción «Ver todos los resultados», que lleva a `/shop?q=...`. La lista se maneja con teclado (`cmdk`: flechas y Enter), ratón y dedo; Escape, tocar fuera y cambiar de página la cierran, y Enter sin nada resaltado hace la búsqueda como antes. El campo vacío o con solo espacios no busca y se mantienen las búsquedas recientes.
+- Las peticiones esperan 300 ms desde la última tecla, se cancelan al cambiar la búsqueda y nunca se enseñan resultados de una consulta anterior que llegue tarde. Mientras carga se indica, y «No hay resultados» y «Ha fallado la búsqueda» son mensajes distintos y sin datos internos.
+- El precio sale del servidor igual que en la tienda (con descuento si lo hay) y los productos sin foto muestran un icono. La lista limita su altura para el teclado del móvil y se adapta a 320 px y a pantalla girada.
+- `GET /api/product/search` acepta `limit` (1 a 100; por defecto 100) y rechaza valores no válidos; se elimina `/api/product/search-suggestions`, que construía la expresión regular sin escapar. La búsqueda sigue escapando símbolos, limitando el término a 100 caracteres y devolviendo errores genéricos. Pruebas nuevas en `server/__tests__/product-search.test.js` para símbolos de expresión regular, límite y precio con descuento.
+- Añadida la dependencia `cmdk` en `client/` para la lista accesible con teclado.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 5 suites y 18 pruebas en verde (incluida `product-search.test.js`, 9/9). No hay tests en `client/`; las pruebas a mano quedan apuntadas en `docs/planificacion/TAREAS.md` (T-12).
+
 ## 2026-12-25 (móvil: filtros, tarjetas y ficha)
 
 - Fix #4: en `/shop` móvil los filtros empiezan cerrados detrás de un botón «Filtros» que dice cuántos hay puestos. El panel se abre y cierra con teclado (`aria-expanded`, foco al abrir y al cerrar y Escape) y se cierra al pasar a escritorio; en `lg` el lateral queda como estaba. Al entrar con filtros en la URL se aplican y cuentan, y sin resultados con filtros puestos se explica y aparece «Quitar filtros». El buscador y la URL de #3 no cambian.
