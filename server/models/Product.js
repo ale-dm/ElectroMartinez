@@ -74,6 +74,13 @@ const productSchema = new mongoose.Schema({
         type: Number,
         default: 0
     },
+    // Pedidos de Stripe Checkout que ya descontaron existencias de este producto.
+    // No debe salir en las respuestas de la API.
+    stockDiscountedOrderIds: {
+        type: [{ type: ObjectId, ref: 'Order' }],
+        select: false,
+        default: undefined
+    },
     sold: {
         type: Number,
         default: 0

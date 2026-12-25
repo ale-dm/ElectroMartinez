@@ -7,6 +7,15 @@ const { nextInvoiceNumber } = require('./invoiceService');
 
 const STALE_CLAIM_MS = 60 * 1000;
 
+class FulfillmentIncompleteError extends Error {
+    constructor(missing) {
+        super(`Finalización incompleta: ${missing.join(', ')}`);
+        this.name = 'FulfillmentIncompleteError';
+        this.code = 'FULFILLMENT_INCOMPLETE';
+        this.missing = missing;
+    }
+}
+
 const hasNoInvoiceNumber = {
     $or: [
         { invoiceNumber: { $exists: false } },
@@ -69,108 +78,76 @@ const ensureInvoiceNumber = async (order) => {
     }
 };
 
-const releaseStockClaim = async (orderId, productId) => {
-    try {
-        await Order.updateOne(
-            {
-                _id: orderId,
-                items: { $elemMatch: { product: productId, stockStatus: 'claimed' } }
-            },
-            {
-                $set: { 'items.$.stockStatus': 'pending' },
-                $unset: { 'items.$.stockClaimedAt': 1 }
-            }
-        );
-    } catch (error) {
-        // Si tampoco se puede liberar, el siguiente aviso lo reintentará cuando caduque la reserva.
-    }
-};
-
 const adjustStockForOrder = async (orderId) => {
-    const staleBefore = new Date(Date.now() - STALE_CLAIM_MS);
-    // Si un proceso anterior murió dejando una reserva a medias, se libera para que el reintento la complete.
-    await Order.updateOne(
-        { _id: orderId, paymentStatus: 'pagado' },
-        { $set: { 'items.$[stale].stockStatus': 'pending' } },
-        { arrayFilters: [{ 'stale.stockStatus': 'claimed', 'stale.stockClaimedAt': { $lt: staleBefore } }] }
-    );
-
     const order = await Order.findById(orderId);
     if (!order || order.paymentStatus !== 'pagado') return;
 
     for (const item of order.items) {
         if (item.stockStatus === 'done' || item.stockStatus === 'insufficient') continue;
 
-        const claimed = await Order.findOneAndUpdate(
+        // Atómico en el producto: solo resta y anota el pedido si este pedido aún no lo hizo.
+        // Si el proceso muere después, el reintento ve el pedido anotado y no vuelve a restar.
+        const updatedProduct = await Product.findOneAndUpdate(
             {
-                _id: orderId,
-                items: {
-                    $elemMatch: {
-                        product: item.product,
-                        stockStatus: { $nin: ['done', 'insufficient', 'claimed'] }
-                    }
-                }
+                _id: item.product,
+                quantity: { $gte: item.quantity },
+                stockDiscountedOrderIds: { $ne: orderId }
             },
             {
-                $set: {
-                    'items.$.stockStatus': 'claimed',
-                    'items.$.stockClaimedAt': new Date()
-                }
+                $inc: { quantity: -item.quantity },
+                $addToSet: { stockDiscountedOrderIds: orderId }
             },
             { new: true }
         );
 
-        // Otro aviso ya lo está procesando o ya lo terminó.
-        if (!claimed) continue;
-
-        try {
-            const updatedProduct = await Product.findOneAndUpdate(
-                { _id: item.product, quantity: { $gte: item.quantity } },
-                { $inc: { quantity: -item.quantity } },
-                { new: true }
+        if (updatedProduct) {
+            await Order.updateOne(
+                { _id: orderId, items: { $elemMatch: { product: item.product } } },
+                { $set: { 'items.$.stockStatus': 'done' } }
             );
-
-            if (updatedProduct) {
-                await Order.updateOne(
-                    { _id: orderId, items: { $elemMatch: { product: item.product } } },
-                    {
-                        $set: { 'items.$.stockStatus': 'done' },
-                        $unset: { 'items.$.stockClaimedAt': 1 }
-                    }
-                );
-            } else {
-                const product = await Product.findById(item.product).select('quantity');
-                const rawAvailable = product ? Number(product.quantity) : 0;
-                const available = Number.isFinite(rawAvailable)
-                    ? Math.max(0, Math.floor(rawAvailable))
-                    : 0;
-
-                await Order.updateOne(
-                    { _id: orderId, items: { $elemMatch: { product: item.product } } },
-                    {
-                        $set: { 'items.$.stockStatus': 'insufficient' },
-                        $unset: { 'items.$.stockClaimedAt': 1 }
-                    }
-                );
-                await Order.updateOne(
-                    { _id: orderId },
-                    {
-                        $set: { stockShortage: true },
-                        $addToSet: {
-                            stockShortageItems: {
-                                product: item.product,
-                                name: item.name,
-                                requested: item.quantity,
-                                available
-                            }
-                        }
-                    }
-                );
-            }
-        } catch (error) {
-            await releaseStockClaim(orderId, item.product);
-            throw error;
+            continue;
         }
+
+        const product = await Product.findById(item.product)
+            .select('+stockDiscountedOrderIds quantity');
+        const alreadyDiscounted = Boolean(
+            product &&
+            Array.isArray(product.stockDiscountedOrderIds) &&
+            product.stockDiscountedOrderIds.some((id) => String(id) === String(orderId))
+        );
+
+        // Reintento de un pedido ya descontado (aunque el producto se haya quedado a 0): no es falta de existencias.
+        if (alreadyDiscounted) {
+            await Order.updateOne(
+                { _id: orderId, items: { $elemMatch: { product: item.product } } },
+                { $set: { 'items.$.stockStatus': 'done' } }
+            );
+            continue;
+        }
+
+        const rawAvailable = product ? Number(product.quantity) : 0;
+        const available = Number.isFinite(rawAvailable)
+            ? Math.max(0, Math.floor(rawAvailable))
+            : 0;
+
+        await Order.updateOne(
+            { _id: orderId, items: { $elemMatch: { product: item.product } } },
+            { $set: { 'items.$.stockStatus': 'insufficient' } }
+        );
+        await Order.updateOne(
+            { _id: orderId },
+            {
+                $set: { stockShortage: true },
+                $addToSet: {
+                    stockShortageItems: {
+                        product: item.product,
+                        name: item.name,
+                        requested: item.quantity,
+                        available
+                    }
+                }
+            }
+        );
     }
 };
 
@@ -300,6 +277,34 @@ const fulfillPaidOrder = async (orderId) => {
     await countCouponUse(order);
     await sendConfirmationEmailOnce(orderId);
 
+    const freshOrder = await Order.findById(orderId);
+    if (!freshOrder || freshOrder.paymentStatus !== 'pagado') return null;
+
+    const missing = [];
+    if (!freshOrder.invoiceNumber) missing.push('invoice');
+
+    const stockIncomplete = freshOrder.items.some(
+        (item) => item.stockStatus !== 'done' && item.stockStatus !== 'insufficient'
+    );
+    if (stockIncomplete) missing.push('stock');
+
+    if (freshOrder.coupon && freshOrder.coupon.code) {
+        const code = String(freshOrder.coupon.code).trim().toUpperCase();
+        const counted = code
+            ? await Coupon.exists({ code, countedOrderIds: freshOrder._id })
+            : null;
+        if (!counted) missing.push('coupon');
+    }
+
+    // Si otro proceso tiene el correo reservado, no se da por terminado; un correo fallido sí.
+    if (!freshOrder.confirmationEmailStatus || freshOrder.confirmationEmailStatus === 'claimed') {
+        missing.push('email');
+    }
+
+    if (missing.length > 0) {
+        throw new FulfillmentIncompleteError(missing);
+    }
+
     return Order.findOneAndUpdate(
         { _id: orderId, paymentStatus: 'pagado' },
         { $set: { fulfilledAt: new Date() } },
@@ -308,6 +313,7 @@ const fulfillPaidOrder = async (orderId) => {
 };
 
 module.exports = {
+    FulfillmentIncompleteError,
     fulfillPaidOrder,
     ensureInvoiceNumber,
     adjustStockForOrder,

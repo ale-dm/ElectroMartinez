@@ -8,6 +8,7 @@ const webhookRoutes = require('../routes/stripeWebhook.route');
 const stripeRoutes = require('../routes/stripe.route');
 const orderRoutes = require('../routes/order.route');
 const adminRoutes = require('../routes/admin.route');
+const productRoutes = require('../routes/product.route');
 const stripeService = require('../services/stripeService');
 const emailService = require('../services/emailService');
 const Order = require('../models/Order');
@@ -28,6 +29,7 @@ const createApp = () => {
     app.use('/api/stripe', stripeRoutes);
     app.use('/api/order', orderRoutes);
     app.use('/api/admin', adminRoutes);
+    app.use('/api/product', productRoutes);
     return app;
 };
 
@@ -400,13 +402,16 @@ describe('Stripe Checkout incrustado y webhook', () => {
             metadata: { orderId }
         });
 
+        jest.spyOn(console, 'error').mockImplementation(() => {});
         const responses = await Promise.all([
             sendWebhook(app, event),
             sendWebhook(app, event),
             sendWebhook(app, event),
             sendWebhook(app, event)
         ]);
-        expect(responses.every((response) => response.status === 200)).toBe(true);
+        // El aviso que gana la reserva termina con 200; los que llegan mientras tanto pueden pedir reintento.
+        expect(responses.some((response) => response.status === 200)).toBe(true);
+        expect(responses.every((response) => [200, 500].includes(response.status))).toBe(true);
 
         const first = await Order.findById(orderId);
         expect(first.paymentStatus).toBe('pagado');
@@ -569,6 +574,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(order.paymentStatus).toBe('pagado');
         expect(order.confirmationEmailStatus).toBe('failed');
         expect(order.invoiceNumber).toBeTruthy();
+        expect(order.fulfilledAt).toBeInstanceOf(Date);
         expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
 
         emailService.sendEmail.mockResolvedValueOnce({ success: true, messageId: 'email_2' });
@@ -615,6 +621,167 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const after = await Order.findById(orderId);
         expect(after.stockShortageItems).toHaveLength(1);
         expect((await Product.findById(product._id)).quantity).toBe(1);
+    });
+
+    test('un descuento de existencias a medias no se repite al reintentar y un producto a 0 no es falta de existencias', async () => {
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const created = await createCheckout(product, { quantity: 1 }).expect(200);
+        const orderId = created.body.orderId;
+
+        // Simula que el proceso anterior restó existencias y anotó el pedido, pero murió antes de marcar el artículo.
+        await Product.updateOne(
+            { _id: product._id },
+            { $inc: { quantity: -1 }, $addToSet: { stockDiscountedOrderIds: orderId } }
+        );
+
+        const event = buildEvent({ metadata: { orderId }, amount_total: 10000 });
+        await sendWebhook(app, event).expect(200);
+
+        const order = await Order.findById(orderId);
+        expect(order.paymentStatus).toBe('pagado');
+        expect(order.items[0].stockStatus).toBe('done');
+        expect(order.stockShortage).toBe(false);
+        expect(order.fulfilledAt).toBeInstanceOf(Date);
+
+        const afterProduct = await Product.findById(product._id);
+        expect(afterProduct.quantity).toBe(0);
+        const rawProduct = await Product.collection.findOne({ _id: product._id });
+        expect(rawProduct.stockDiscountedOrderIds.map(String)).toContain(orderId);
+
+        const detail = await request(app).get(`/api/product/${product._id}`).expect(200);
+        expect(detail.body).not.toHaveProperty('stockDiscountedOrderIds');
+        const list = await request(app).get('/api/product/list?limit=100').expect(200);
+        const adminList = await request(app)
+            .get('/api/admin/products')
+            .set('x-auth-token', adminToken)
+            .expect(200);
+        for (const body of [detail.body, list.body, adminList.body]) {
+            expect(JSON.stringify(body)).not.toContain('stockDiscountedOrderIds');
+        }
+    });
+
+    test('si la finalización queda a medias por una reserva abandonada, el aviso responde error y el reintento la completa', async () => {
+        const product = await createProduct({ price: 100, quantity: 5 });
+        const coupon = await createCoupon({ code: 'DIEZ', discount: 10 });
+        const created = await createCheckout(product, { couponCode: 'DIEZ' }).expect(200);
+        const orderId = created.body.orderId;
+        const event = buildEvent({ metadata: { orderId }, amount_total: 9000 });
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        // Otro proceso reservó la factura y murió antes de asignarla.
+        await Order.updateOne({ _id: orderId }, { $set: { invoiceClaimedAt: new Date() } });
+
+        const failed = await sendWebhook(app, event);
+        expect(failed.status).toBe(500);
+        expect(failed.body).not.toHaveProperty('stack');
+
+        let order = await Order.findById(orderId);
+        expect(order.paymentStatus).toBe('pagado');
+        expect(order.invoiceNumber).toBeUndefined();
+        expect(order.fulfilledAt).toBeUndefined();
+        expect(order.items[0].stockStatus).toBe('done');
+        expect((await Product.findById(product._id)).quantity).toBe(4);
+        expect((await Coupon.findById(coupon._id)).usedCount).toBe(1);
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+
+        // Caduca la reserva y Stripe reintenta: completa la factura sin duplicar nada.
+        await Order.updateOne(
+            { _id: orderId },
+            { $set: { invoiceClaimedAt: new Date(Date.now() - 2 * 60 * 1000) } }
+        );
+        await sendWebhook(app, event).expect(200);
+
+        order = await Order.findById(orderId);
+        expect(order.invoiceNumber).toMatch(/^FAC-\d{4}-\d{6}$/);
+        expect(order.fulfilledAt).toBeInstanceOf(Date);
+        expect((await Product.findById(product._id)).quantity).toBe(4);
+        expect((await Coupon.findById(coupon._id)).usedCount).toBe(1);
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    test('si el correo está reservado por otro proceso no da por terminado el aviso hasta completarlo', async () => {
+        const product = await createProduct({ price: 100, quantity: 5 });
+        const created = await createCheckout(product).expect(200);
+        const orderId = created.body.orderId;
+        const event = buildEvent({ metadata: { orderId } });
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        await Order.updateOne(
+            { _id: orderId },
+            { $set: { confirmationEmailStatus: 'claimed', confirmationEmailClaimedAt: new Date() } }
+        );
+
+        const failed = await sendWebhook(app, event);
+        expect(failed.status).toBe(500);
+
+        let order = await Order.findById(orderId);
+        expect(order.fulfilledAt).toBeUndefined();
+        expect(order.invoiceNumber).toBeTruthy();
+        expect(order.items[0].stockStatus).toBe('done');
+        expect(emailService.sendEmail).not.toHaveBeenCalled();
+
+        await Order.updateOne(
+            { _id: orderId },
+            { $set: { confirmationEmailClaimedAt: new Date(Date.now() - 2 * 60 * 1000) } }
+        );
+        await sendWebhook(app, event).expect(200);
+
+        order = await Order.findById(orderId);
+        expect(order.fulfilledAt).toBeInstanceOf(Date);
+        expect(order.confirmationEmailStatus).toBe('sent');
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    test('la factura solo se genera para pedidos stripe_checkout pagados; los antiguos siguen generándose', async () => {
+        const product = await createProduct({ price: 100, quantity: 5 });
+        const created = await createCheckout(product).expect(200);
+        const orderId = created.body.orderId;
+
+        const pending = await request(app)
+            .get(`/api/order/${orderId}/invoice`)
+            .set('x-auth-token', token)
+            .expect(409);
+        expect(pending.body.code).toBe('ORDER_NOT_PAID');
+        expect(pending.body.msg).toMatch(/pagado/i);
+        expect(JSON.stringify(pending.body)).not.toMatch(/stack|Mongo|Error:/i);
+        expect(pending.headers['content-type']).not.toMatch(/application\/pdf/);
+
+        const sendPending = await request(app)
+            .post(`/api/order/${orderId}/send-invoice`)
+            .set('x-auth-token', token)
+            .expect(409);
+        expect(sendPending.body.code).toBe('ORDER_NOT_PAID');
+
+        await Order.updateOne({ _id: orderId }, { $set: { paymentStatus: 'rechazado' } });
+        await request(app)
+            .get(`/api/order/${orderId}/invoice`)
+            .set('x-auth-token', token)
+            .expect(409);
+
+        await sendWebhook(app, buildEvent({ metadata: { orderId } })).expect(200);
+        const paidInvoice = await request(app)
+            .get(`/api/order/${orderId}/invoice`)
+            .set('x-auth-token', token)
+            .expect(200);
+        expect(paidInvoice.headers['content-type']).toMatch(/application\/pdf/);
+
+        const legacy = await Order.create({
+            user: user._id,
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100 }],
+            shippingAddress,
+            paymentMethod: 'transferencia',
+            paymentStatus: 'pendiente',
+            itemsPrice: 100,
+            shippingPrice: 0,
+            taxPrice: 17.36,
+            totalPrice: 100,
+            pricingVersion: 2
+        });
+        const legacyInvoice = await request(app)
+            .get(`/api/order/${legacy._id}/invoice`)
+            .set('x-auth-token', token)
+            .expect(200);
+        expect(legacyInvoice.headers['content-type']).toMatch(/application\/pdf/);
     });
 
     test('los números de factura no se repiten con pagos a la vez y el PDF usa ese número', async () => {

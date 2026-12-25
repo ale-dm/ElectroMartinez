@@ -30,9 +30,8 @@ const orderSchema = new mongoose.Schema({
         // Solo en pedidos con Stripe Checkout: control de descuento de existencias al pagar.
         stockStatus: {
             type: String,
-            enum: ['pending', 'claimed', 'done', 'insufficient']
-        },
-        stockClaimedAt: Date
+            enum: ['pending', 'done', 'insufficient']
+        }
     }],
     shippingAddress: {
         fullName: {

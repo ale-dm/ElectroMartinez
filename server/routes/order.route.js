@@ -17,6 +17,19 @@ const {
 } = require('../services/pricingService');
 const stripeService = require('../services/stripeService');
 
+const isUnpaidCheckoutOrder = (order) => (
+    order.paymentFlow === 'stripe_checkout' && order.paymentStatus !== 'pagado'
+);
+
+const rejectUnpaidCheckoutInvoice = (order, res) => {
+    if (!isUnpaidCheckoutOrder(order)) return false;
+    res.status(409).json({
+        code: 'ORDER_NOT_PAID',
+        msg: 'La factura solo está disponible cuando el pedido está pagado'
+    });
+    return true;
+};
+
 // @route   POST /api/order/quote
 // @desc    Calcular el desglose de precios, descuentos, IVA y total desde la base de datos
 // @access  Public
@@ -258,6 +271,8 @@ router.get('/:id/invoice', auth, async (req, res) => {
             return res.status(403).json({ msg: 'No autorizado' });
         }
 
+        if (rejectUnpaidCheckoutInvoice(order, res)) return;
+
         // Generar PDF
         const pdfBuffer = await generateInvoice(order);
 
@@ -291,6 +306,8 @@ router.post('/:id/send-invoice', auth, async (req, res) => {
         if (order.user._id.toString() !== req.user.id && req.user.role !== 1) {
             return res.status(403).json({ msg: 'No autorizado' });
         }
+
+        if (rejectUnpaidCheckoutInvoice(order, res)) return;
 
         // Generar PDF
         const pdfBuffer = await generateInvoice(order);
