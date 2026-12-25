@@ -186,7 +186,7 @@ router.post('/create-checkout-session', auth, async (req, res) => {
                 ui_mode: 'embedded_page',
                 mode: 'payment',
                 currency: 'eur',
-                payment_method_types: ['card'],
+                allowed_payment_method_types: ['card'],
                 line_items: [{
                     quantity: 1,
                     price_data: {

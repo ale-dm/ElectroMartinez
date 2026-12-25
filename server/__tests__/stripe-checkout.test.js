@@ -234,7 +234,8 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(params.ui_mode).toBe('embedded_page');
         expect(params.mode).toBe('payment');
         expect(params.currency).toBe('eur');
-        expect(params.payment_method_types).toEqual(['card']);
+        expect(params.allowed_payment_method_types).toEqual(['card']);
+        expect(params).not.toHaveProperty('payment_method_types');
         expect(params.line_items[0].quantity).toBe(1);
         expect(params.line_items[0].price_data.unit_amount).toBe(9000);
         expect(params.line_items[0].price_data.currency).toBe('eur');
