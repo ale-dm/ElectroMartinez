@@ -1,15 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { connect } from 'react-redux';
 import { Link } from 'react-router-dom';
 import Container from '../components/container/Container';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ProductCard from '../components/products/ProductCard';
 import { clearFavorites } from '../data/reducers/favorites';
 
 const Favorites = ({ favorites, clearFavorites }) => {
+    const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
     const handleClearAll = () => {
-        if (window.confirm('¿Estás seguro de que quieres eliminar todos los favoritos?')) {
-            clearFavorites();
-        }
+        clearFavorites();
     };
 
     return (
@@ -26,7 +27,7 @@ const Favorites = ({ favorites, clearFavorites }) => {
                         </div>
                         {favorites.length > 0 && (
                             <button
-                                onClick={handleClearAll}
+                                onClick={() => setConfirmClearOpen(true)}
                                 className='bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition-colors flex items-center gap-2'
                             >
                                 <span className='material-symbols-outlined'>delete</span>
@@ -68,6 +69,15 @@ const Favorites = ({ favorites, clearFavorites }) => {
                     )}
                 </div>
             </Container>
+
+            <ConfirmDialog
+                open={confirmClearOpen}
+                title='Eliminar todos los favoritos'
+                message='Se quitarán todos los productos que tienes guardados en favoritos.'
+                confirmLabel='Eliminar favoritos'
+                onConfirm={handleClearAll}
+                onClose={() => setConfirmClearOpen(false)}
+            />
         </>
     );
 };

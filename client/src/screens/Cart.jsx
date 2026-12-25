@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import Container from '../components/container/Container';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { selectCartItems, selectCartTotal, removeFromCart, updateQuantity, clearCart } from '../data/reducers/cart';
 import { toast } from 'react-toastify';
 
@@ -10,6 +11,7 @@ const Cart = () => {
     const navigate = useNavigate();
     const items = useSelector(selectCartItems);
     const total = useSelector(selectCartTotal);
+    const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
     const handleRemove = (productId, productName) => {
         dispatch(removeFromCart(productId));
@@ -21,10 +23,8 @@ const Cart = () => {
     };
 
     const handleClearCart = () => {
-        if (window.confirm('¿Estás seguro de que deseas vaciar el carrito?')) {
-            dispatch(clearCart());
-            toast.info('Carrito vaciado');
-        }
+        dispatch(clearCart());
+        toast.info('Carrito vaciado');
     };
 
     const handleCheckout = () => {
@@ -199,7 +199,7 @@ const Cart = () => {
                             {/* Vaciar carrito */}
                             <div className='p-6 bg-gray-50 border-t border-gray-200'>
                                 <button
-                                    onClick={handleClearCart}
+                                    onClick={() => setConfirmClearOpen(true)}
                                     className='flex items-center gap-2 text-red-600 hover:text-red-700 font-semibold transition-colors'
                                 >
                                     <span className='material-symbols-outlined'>
@@ -288,6 +288,15 @@ const Cart = () => {
                     </div>
                 </div>
             </div>
+
+            <ConfirmDialog
+                open={confirmClearOpen}
+                title='Vaciar carrito'
+                message='Se quitarán todos los productos del carrito. Esta acción no se puede deshacer.'
+                confirmLabel='Vaciar carrito'
+                onConfirm={handleClearCart}
+                onClose={() => setConfirmClearOpen(false)}
+            />
         </Container>
     );
 };
