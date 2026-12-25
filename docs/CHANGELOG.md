@@ -2,6 +2,12 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-25 (pruebas del servidor en el CI)
+
+- Las pruebas de `server/` arrancan solas con `npm test` (E-01): MongoDB en memoria y claves inventadas, fijadas en `server/pruebas/`. Aunque exista `config/index.env`, no pueden tocar la base de datos, los pagos ni el correo de verdad.
+- Corregidas cuatro pruebas antiguas que esperaban respuestas que el servidor ya no da: los errores van en `errors` y la búsqueda usa `search` y devuelve una lista. El servidor no cambia.
+- El CI pasa también las pruebas del servidor en cada PR.
+
 ## 2026-12-25 (buscador: filtrado real y búsqueda en la URL)
 
 - Fix #3: buscar desde la cabecera lleva a `/shop?q=...` y la tienda muestra solo los productos que coinciden, con el texto buscado visible y un botón para quitarlo. La URL es la fuente de verdad: funciona al recargar, compartir y con atrás/adelante, y buscar otra cosa estando en la tienda cambia los resultados.

@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const app = require('../server');
 
 describe('Auth API', () => {
+  beforeAll(() => mongoose.connection.asPromise());
+
   afterAll(async () => {
     await mongoose.connection.close();
   });
@@ -14,7 +16,8 @@ describe('Auth API', () => {
         .send({})
         .expect(400);
       
-      expect(response.body).toHaveProperty('msg');
+      const campos = response.body.errors.map((error) => error.path);
+      expect(campos).toEqual(expect.arrayContaining(['name', 'email', 'password']));
     });
 
     test('should fail with invalid email', async () => {
@@ -27,7 +30,7 @@ describe('Auth API', () => {
         })
         .expect(400);
       
-      expect(response.body).toHaveProperty('msg');
+      expect(response.body.errors.map((error) => error.path)).toEqual(['email']);
     });
   });
 
@@ -41,7 +44,7 @@ describe('Auth API', () => {
         })
         .expect(400);
       
-      expect(response.body).toHaveProperty('msg');
+      expect(response.body.errors).toEqual([{ msg: 'Invalid Credentials' }]);
     });
   });
 });

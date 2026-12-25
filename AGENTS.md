@@ -50,9 +50,9 @@ Si un dato importa, compruébalo en el código: la documentación puede ir por d
 
 ## Comprobar
 
-`(cd client && nice -n 19 npm run build)` y, en `server/`, `node --check` de lo que cambies.
+`(cd client && nice -n 19 npm run build)` y, si tocas `server/`, `(cd server && nice -n 19 npm test)`. Las pruebas usan MongoDB en memoria y claves inventadas (`server/pruebas/`): no necesitan `.env`. El CI pasa las dos cosas.
 
-Estado a 2026-12-23: los tests de `server/` no arrancan sin `STRIPE_SECRET_KEY` y MongoDB, y `npm run lint` de `client/` no tiene configuración. Hasta arreglarlo, no los des por pasados.
+`npm run lint` de `client/` no tiene configuración (E-02): no lo des por pasado.
 
 ## Si algo falla
 

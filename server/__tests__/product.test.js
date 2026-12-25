@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const app = require('../server');
 
 describe('Product API', () => {
+  beforeAll(() => mongoose.connection.asPromise());
+
   afterAll(async () => {
     await mongoose.connection.close();
   });
@@ -28,12 +30,12 @@ describe('Product API', () => {
   });
 
   describe('GET /api/product/search', () => {
-    test('should search products', async () => {
+    test('should return an empty list when nothing matches', async () => {
       const response = await request(app)
-        .get('/api/product/search?query=test')
+        .get('/api/product/search?search=no-existe')
         .expect(200);
       
-      expect(response.body).toHaveProperty('products');
+      expect(response.body).toEqual([]);
     });
   });
 });

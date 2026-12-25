@@ -22,10 +22,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
       - run: npm ci
         working-directory: client
       - run: npm run build
         working-directory: client
       - name: Sintaxis del servidor
         run: git ls-files 'server/*.js' | xargs -n1 node --check
+      - run: npm ci
+        working-directory: server
+      - name: Pruebas del servidor
+        run: npm test
+        working-directory: server
