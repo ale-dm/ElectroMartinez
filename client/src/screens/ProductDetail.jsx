@@ -249,12 +249,12 @@ const ProductDetail = ({ getProduct, clearProduct, product, loading, isAuth }) =
                                     {name}
                                 </h1>
 
-                                {(brand || manufacturer || model) && (
-                                    <div className='flex items-center gap-4 text-sm text-gray-600 mb-4'>
-                                        {brand && <span><strong>Marca:</strong> {brand}</span>}
-                                        {manufacturer && <span><strong>Fabricante:</strong> {manufacturer}</span>}
-                                        {model && <span><strong>Modelo:</strong> {model}</span>}
-                                        {sku && <span className='text-gray-400'>SKU: {sku}</span>}
+                                {(brand || manufacturer || model || sku) && (
+                                    <div className='flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600 mb-4 min-w-0'>
+                                        {brand && <span className='min-w-0 max-w-full break-words'><strong>Marca:</strong> {brand}</span>}
+                                        {manufacturer && <span className='min-w-0 max-w-full break-words'><strong>Fabricante:</strong> {manufacturer}</span>}
+                                        {model && <span className='min-w-0 max-w-full break-words'><strong>Modelo:</strong> {model}</span>}
+                                        {sku && <span className='min-w-0 max-w-full break-words text-gray-400'>SKU: {sku}</span>}
                                     </div>
                                 )}
 
