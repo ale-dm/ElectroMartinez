@@ -9,25 +9,16 @@ Tienda en línea de electrodomésticos: catálogo, carrito, pagos con Stripe y P
 
 Se trabaja desde T3 Code con dos papeles:
 
-- **Claude, orquestador**: habla con el usuario, decide y encarga. No escribe código.
-- **DeepSeek, `programador`** (`.opencode/agents/programador.md`, en OpenCode Go): hace la tarea entera, de buscar a abrir la PR. Si eres tú, salta a [Skills](#skills).
+- **Claude, orquestador**: habla con el usuario, decide y encarga con la skill `tarea`. No escribe código, ni usa subagentes de Claude salvo que el usuario los pida.
+- **DeepSeek, `programador`** (`.opencode/agents/programador.md`, en OpenCode Go): hace la tarea entera, de buscar a abrir la PR.
 
-Para un cambio evidente, el usuario puede hablar directamente con el `programador`, sin Claude.
-
-### Si eres Claude
-
-Para hacer una tarea o elegir la siguiente, carga la skill `tarea` (`/tarea`): trae el orden y la plantilla del encargo.
-
-1. **Gasta poco contexto.** Abre como mucho 2 o 3 ficheros; si hace falta buscar más, que lo haga el `programador`.
-2. **Encarga con `delegate_task`**, con `target`: `{ "providerInstanceId": "opencode", "model": "opencode-go/deepseek-v4.1-flash", "options": { "variant": "high" } }`. Una tarea, un encargo; en paralelo solo si son independientes y con `isolation: "worktree"`. No uses subagentes de Claude salvo que el usuario los pida.
-3. **El encargo se entiende solo**: el `programador` no ve la conversación. T3 ya lo arranca con su rol (`default_agent` en `opencode.json`), pero en `full-access` no cuentes con los permisos de su cabecera.
-4. **Espera el aviso de T3**, sin consultar el estado. Al terminar, lee el diff una vez: entero si toca pagos, pedidos, sesión o permisos; si es enorme, las partes delicadas. No repitas sus pruebas si el CI está verde.
-5. **Si hay fallos, una ronda de correcciones** con la lista completa. Si sigue mal, replantea el encargo.
-6. Si OpenCode Go falla o se queda sin cuota, dilo y pregunta; no cambies de modelo ni programes tú.
+Para un cambio evidente, el usuario puede hablar directamente con el `programador`, sin Claude. Delicado, a revisar entero: pagos, pedidos, sesión o permisos.
 
 ## Skills
 
 Viven en `.claude/skills/` y las leen Claude Code y OpenCode. Quien hace el trabajo carga las que toquen antes de editar, y solo esas.
+
+Las de la tabla son comunes a varios proyectos: enlaces a la copia del servidor donde se trabaja (`/home/dev/skills-comunes`), y se cambian allí. Fuera de él no están: sigue `CONTRIBUTING.md`.
 
 | Tema | Skill |
 |---|---|
@@ -63,11 +54,20 @@ Si un dato importa, compruébalo en el código: la documentación puede ir por d
 
 Estado a 2026-12-23: los tests de `server/` no arrancan sin `STRIPE_SECRET_KEY` y MongoDB, y `npm run lint` de `client/` no tiene configuración. Hasta arreglarlo, no los des por pasados.
 
+## Si algo falla
+
+El registro del servidor donde esté publicado y el panel de la pasarela de pago. Pide el número de pedido, no los datos de la persona.
+
+## Release
+
+La versión está en `client/package.json` y `server/package.json`. Subir a `main` puede publicar la web en Vercel.
+
 ## Antes de dar un cambio por terminado
 
 - ¿Puede alguien pagar menos, ver el pedido de otra persona o entrar en administración?
-- ¿Y si la pasarela avisa dos veces o no avisa?
+- ¿Y si la pasarela avisa dos veces (sin doble pedido ni doble cobro) o no avisa?
 - ¿Y si el producto se queda sin existencias a la mitad?
+- ¿Se valida la entrada, y ningún error enseña datos internos?
 - La compilación en verde y qué se ha probado a mano.
 - El cambio, en `docs/CHANGELOG.md`.
 - En la PR, una línea por cada punto que aplique.
