@@ -328,8 +328,10 @@ const parseRequestedItems = (items) => {
 /**
  * Resuelve productos, existencias, rebajas vigentes y cupón contra la base de datos.
  * Usado por la ruta de desglose, la creación de pedidos y la creación de pagos.
+ * Si `ownReservation` trae lo que un pedido ya tiene apartado (por ejemplo al reintentar
+ * el mismo pago), esas unidades y ese uso del cupón cuentan como disponibles para él.
  */
-const resolveCartQuote = async ({ items, couponCode, now = new Date() }) => {
+const resolveCartQuote = async ({ items, couponCode, now = new Date(), ownReservation = null }) => {
     // Requisito diferido para que Product.js pueda usar este servicio en su pre-save sin ciclo.
     const mongoose = require('mongoose');
     const Product = require('../models/Product');
@@ -343,6 +345,18 @@ const resolveCartQuote = async ({ items, couponCode, now = new Date() }) => {
         }
     }
 
+    const ownQuantities = new Map();
+    if (ownReservation && Array.isArray(ownReservation.items)) {
+        for (const item of ownReservation.items) {
+            const productId = item && item.product ? String(item.product) : '';
+            const quantity = Number(item && item.quantity);
+            if (productId && Number.isFinite(quantity) && quantity > 0) {
+                ownQuantities.set(productId, (ownQuantities.get(productId) || 0) + quantity);
+            }
+        }
+    }
+    const ownCouponCode = ownReservation ? normalizeCouponCode(ownReservation.couponCode) : null;
+
     const products = await Product.find({ _id: { $in: requested.map((line) => line.product) } });
     const productById = new Map(products.map((product) => [String(product._id), product]));
     const resolvedItems = [];
@@ -355,11 +369,16 @@ const resolveCartQuote = async ({ items, couponCode, now = new Date() }) => {
 
         const rawStock = Number(product.quantity);
         const available = Number.isFinite(rawStock) ? Math.max(0, Math.floor(rawStock)) : 0;
-        if (line.quantity > available) {
-            throw new PricingError(`Stock insuficiente para ${product.name}. Disponible: ${available}`, 400, 'INSUFFICIENT_STOCK');
+        const ownQuantity = ownQuantities.get(line.product) || 0;
+        const effectiveAvailable = available + ownQuantity;
+        if (line.quantity > effectiveAvailable) {
+            throw new PricingError(`Stock insuficiente para ${product.name}. Disponible: ${effectiveAvailable}`, 400, 'INSUFFICIENT_STOCK');
         }
 
-        resolvedItems.push({ product, quantity: line.quantity });
+        const productForQuote = ownQuantity > 0
+            ? { ...product.toObject(), quantity: effectiveAvailable }
+            : product;
+        resolvedItems.push({ product: productForQuote, quantity: line.quantity });
     }
 
     if (couponCode !== undefined && couponCode !== null && typeof couponCode !== 'string') {
@@ -371,9 +390,16 @@ const resolveCartQuote = async ({ items, couponCode, now = new Date() }) => {
         ? await Coupon.findOne({ code: normalizedCode })
         : null;
 
+    const couponForQuote = coupon && ownCouponCode && normalizedCode === ownCouponCode
+        ? {
+            ...coupon.toObject(),
+            usedCount: Math.max(0, Number(coupon.usedCount) - 1)
+        }
+        : coupon;
+
     const breakdown = calculateTotals({
         items: resolvedItems,
-        coupon,
+        coupon: couponForQuote,
         couponCode: normalizedCode,
         now
     });
@@ -395,6 +421,7 @@ module.exports = {
     calculateCouponDiscount,
     calculateTotals,
     matchesExpectedTotal,
+    normalizeCouponCode,
     parseRequestedItems,
     resolveCartQuote
 };

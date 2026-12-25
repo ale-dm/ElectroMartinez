@@ -110,8 +110,11 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
+const { startReservationCleanup } = require('./services/reservationCleanupService');
+
 // Solo iniciar servidor si no estamos en modo test
 if (process.env.NODE_ENV !== 'test') {
+    startReservationCleanup();
     app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
     });

@@ -51,6 +51,16 @@ const couponSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Order'
     }],
+    // Pedidos que tienen apartado un uso del cupón mientras pagan (ya sumado en usedCount).
+    // No debe salir en las respuestas de la API.
+    reservedOrderIds: {
+        type: [{
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Order'
+        }],
+        select: false,
+        default: undefined
+    },
     isActive: {
         type: Boolean,
         default: true
