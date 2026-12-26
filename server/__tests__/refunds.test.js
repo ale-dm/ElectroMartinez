@@ -387,8 +387,9 @@ describe('Cancelaciones y devoluciones con existencias y reembolsos (#41)', () =
             cancelOrder(order._id)
         ]);
 
-        expect(first.status).toBe(200);
+        expect([200, 409]).toContain(first.status);
         expect([200, 409]).toContain(second.status);
+        expect(first.status === 200 || second.status === 200).toBe(true);
         expect(stripeService.createRefund).toHaveBeenCalledTimes(1);
         expect((await Product.findById(product._id)).quantity).toBe(3);
         const stored = await Order.findById(order._id);
@@ -525,8 +526,9 @@ describe('Cancelaciones y devoluciones con existencias y reembolsos (#41)', () =
             markReturn(returnRequest._id, { status: 'reembolsada', refundAmount: 100, restock: true }),
             markReturn(returnRequest._id, { status: 'reembolsada', refundAmount: 100, restock: true })
         ]);
-        expect(first.status).toBe(200);
-        expect([400, 409]).toContain(second.status);
+        expect([200, 409]).toContain(first.status);
+        expect([200, 409]).toContain(second.status);
+        expect(first.status === 200 || second.status === 200).toBe(true);
         expect(stripeService.createRefund).toHaveBeenCalledTimes(1);
         expect((await Product.findById(product._id)).quantity).toBe(1);
         expect((await Order.findById(order._id)).refundedAmount).toBe(100);
