@@ -6,6 +6,7 @@ import axios from 'axios';
 import Container from '../components/container/Container';
 import { URLDevelopment } from '../helpers/URL';
 import { paymentMethodLabel } from '../helpers/paymentMethodLabel';
+import { displayPaymentStatus } from '../helpers/paymentStatusDisplay';
 
 const UserDashboard = () => {
     const navigate = useNavigate();
@@ -237,7 +238,8 @@ const UserDashboard = () => {
         const config = {
             pendiente: { bg: 'bg-orange-100', text: 'text-orange-800', label: 'Pendiente' },
             pagado: { bg: 'bg-green-100', text: 'text-green-800', label: 'Pagado' },
-            rechazado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Rechazado' }
+            rechazado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Rechazado' },
+            reembolsado: { bg: 'bg-blue-100', text: 'text-blue-800', label: 'Reembolsado' }
         };
         const paymentConfig = config[status] || config.pendiente;
         return (
@@ -414,7 +416,7 @@ const UserDashboard = () => {
                                                         </p>
                                                         <div className='flex gap-2 justify-end'>
                                                             {getStatusBadge(order.orderStatus)}
-                                                            {getPaymentBadge(order.paymentStatus)}
+                                                            {getPaymentBadge(displayPaymentStatus(order))}
                                                         </div>
                                                     </div>
                                                 </div>

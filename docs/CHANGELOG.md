@@ -2,6 +2,13 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (pedidos: estado de pago «Reembolsado» en cancelados ya reembolsados)
+
+- Feature #54: un pedido cancelado, con `paymentStatus: 'pagado'` y `refundedAmount` mayor o igual que `totalPrice` (comparado en céntimos, solo con `totalPrice > 0`) muestra «Reembolsado» en la lista y el detalle del panel y en Mis Pedidos del cliente. La regla está en `client/src/helpers/paymentStatusDisplay.js` y no cambia el enum `paymentStatus` ni los datos; las rutas ya devolvían `refundedAmount`.
+- El filtro de pago del panel gana la opción «Reembolsado» y «Pagado» ya no incluye esos pedidos. Los reembolsos pendientes o insuficientes, los pedidos sin cobro en Stripe, los antiguos sin `refundedAmount` y los no cancelados con devolución se ven como antes.
+- La factura PDF sigue mostrando el estado de pago original (no se ha tocado). `OrderConfirmation.jsx` solo muestra el estado del pedido, no el de pago.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde; 9 casos de la regla (céntimos, reembolso parcial, sin `refundedAmount`, `totalPrice` 0 y pedido no cancelado) verificados con Node. Sin cambios en `server/`.
+
 ## 2026-12-26 (pagos: correcciones de revisión de cancelaciones y devoluciones)
 
 - Cancelar un pedido antiguo sin Stripe Checkout repone todas sus líneas aunque no tengan `stockStatus` (el flujo viejo descontaba existencias al crearlo). Un pedido que ya estaba cancelado antes solo se vuelve a reponer si lo canceló este código (`cancelledAt`); los cancelados antiguos no se tocan. Un pedido de Checkout pagado con existencias aún apartadas (`reservedOrderIds`) sin `stockStatus: 'done'` libera la reserva al cancelarse sin reponer dos veces.

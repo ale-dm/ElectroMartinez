@@ -5,6 +5,7 @@ import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 import AdminSidebar from '../../components/admin/AdminSidebar';
 import { paymentMethodLabel } from '../../helpers/paymentMethodLabel';
+import { displayPaymentStatus } from '../../helpers/paymentStatusDisplay';
 
 const AdminOrderDetail = () => {
     const { id } = useParams();
@@ -102,7 +103,8 @@ const AdminOrderDetail = () => {
         const config = {
             pendiente: { bg: 'bg-orange-100', text: 'text-orange-800', label: 'Pendiente' },
             pagado: { bg: 'bg-green-100', text: 'text-green-800', label: 'Pagado' },
-            rechazado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Rechazado' }
+            rechazado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Rechazado' },
+            reembolsado: { bg: 'bg-blue-100', text: 'text-blue-800', label: 'Reembolsado' }
         };
         const paymentConfig = config[status] || config.pendiente;
         return (
@@ -212,7 +214,7 @@ const AdminOrderDetail = () => {
                                         Estado de Pago
                                     </label>
                                     <div className='flex gap-3 items-center'>
-                                        {getPaymentBadge(order.paymentStatus)}
+                                        {getPaymentBadge(displayPaymentStatus(order))}
                                         <span className='text-sm text-gray-600'>
                                             Lo actualiza Stripe con el aviso de pago.
                                         </span>
