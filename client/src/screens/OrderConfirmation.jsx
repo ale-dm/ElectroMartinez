@@ -1,175 +1,130 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import Container from '../components/container/Container';
 import { URLDevelopment } from '../helpers/URL';
-import { clearCart } from '../data/reducers/cart';
+import { removeOrderedItems } from '../data/reducers/cart';
+import { paymentMethodLabel } from '../helpers/paymentMethodLabel';
+
+const PENDING_ORDER_STORAGE_KEY = 'pendingOrderToClear';
+const POLL_INTERVAL_MS = 2000;
 
 const OrderConfirmation = () => {
     const { orderId } = useParams();
-    const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const dispatch = useDispatch();
     const isAuth = useSelector(state => state.auth.isAuthenticated);
+    const authLoading = useSelector(state => state.auth.loading);
     const [order, setOrder] = useState(null);
     const [loading, setLoading] = useState(true);
-    const [paymentSuccess, setPaymentSuccess] = useState(false);
+    const [error, setError] = useState('');
+    const [canRetry, setCanRetry] = useState(false);
+    const [reloadKey, setReloadKey] = useState(0);
     const [downloadingInvoice, setDownloadingInvoice] = useState(false);
-
-    // Obtener parámetros de Stripe
-    const paymentIntent = searchParams.get('payment_intent');
-    const redirectStatus = searchParams.get('redirect_status');
+    const clearedOrderRef = useRef(null);
 
     useEffect(() => {
-        if (!isAuth) {
+        if (!authLoading && !isAuth) {
             navigate('/login');
-            return;
         }
+    }, [authLoading, isAuth, navigate]);
 
-        // Si viene de Stripe con pago exitoso
-        if (paymentIntent && redirectStatus === 'succeeded') {
-            setPaymentSuccess(true);
+    useEffect(() => {
+        if (!isAuth) return undefined;
+
+        if (!orderId || orderId === 'undefined') {
+            setOrder(null);
+            setError('No se ha indicado ningún pedido.');
+            setCanRetry(false);
             setLoading(false);
-            // Limpiar carrito
-            dispatch(clearCart());
-            return;
+            return undefined;
         }
 
-        // Si tiene orderId válido, cargar el pedido
-        if (orderId && orderId !== 'undefined') {
-            const fetchOrder = async () => {
-                try {
-                    const config = {
-                        headers: {
-                            'x-auth-token': localStorage.getItem('token')
-                        }
-                    };
+        let active = true;
+        setLoading(true);
+        setError('');
+        setCanRetry(false);
 
-                    const res = await axios.get(`${URLDevelopment}/api/order/${orderId}`, config);
-                    setOrder(res.data);
-                } catch (error) {
-                    console.error('Error al obtener pedido:', error);
-                } finally {
-                    setLoading(false);
+        const fetchOrder = async () => {
+            try {
+                const res = await axios.get(`${URLDevelopment}/api/order/${orderId}`, {
+                    headers: {
+                        'x-auth-token': localStorage.getItem('token')
+                    }
+                });
+                if (!active) return;
+                setOrder(res.data);
+            } catch (err) {
+                if (!active) return;
+                const status = err.response?.status;
+                setOrder(null);
+                if (status === 403) {
+                    setError('No tienes permiso para ver este pedido.');
+                } else if (status === 404) {
+                    setError('Pedido no encontrado.');
+                } else {
+                    setError('No se ha podido cargar el pedido. Comprueba tu conexión e inténtalo de nuevo.');
+                    setCanRetry(true);
                 }
-            };
-
-            fetchOrder();
-        } else if (!paymentSuccess) {
-            // Si no hay orderId ni pago exitoso, redirigir al home
-            setLoading(false);
-        }
-    }, [orderId, isAuth, navigate, paymentIntent, redirectStatus, dispatch]);
-
-    if (loading) {
-        return (
-            <Container>
-                <div className='min-h-screen py-12 flex items-center justify-center'>
-                    <div className='text-center'>
-                        <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '60px'}}>
-                            progress_activity
-                        </span>
-                        <p className='text-gray-600 mt-4 text-lg'>Cargando pedido...</p>
-                    </div>
-                </div>
-            </Container>
-        );
-    }
-
-    // Mostrar confirmación de pago de Stripe (sin orderId)
-    if (paymentSuccess && !order) {
-        return (
-            <Container>
-                <div className='min-h-screen py-12'>
-                    <div className='max-w-2xl mx-auto text-center'>
-                        {/* Icono de éxito */}
-                        <div className='w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-8'>
-                            <span className='material-symbols-outlined text-green-600' style={{fontSize: '60px'}}>
-                                check_circle
-                            </span>
-                        </div>
-
-                        <h1 className='text-4xl font-bold text-secondary mb-4'>
-                            ¡Pago Completado!
-                        </h1>
-                        
-                        <p className='text-xl text-gray-600 mb-8'>
-                            Tu pago se ha procesado correctamente. Recibirás un email de confirmación en breve.
-                        </p>
-
-                        <div className='bg-white rounded-lg shadow-lg p-6 mb-8'>
-                            <h2 className='text-lg font-bold text-secondary mb-4'>
-                                Detalles del pago
-                            </h2>
-                            <div className='text-left space-y-2'>
-                                <p className='text-gray-600'>
-                                    <strong>ID de Pago:</strong> {paymentIntent}
-                                </p>
-                                <p className='text-gray-600'>
-                                    <strong>Estado:</strong> <span className='text-green-600 font-semibold'>Completado</span>
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className='flex flex-col sm:flex-row gap-4 justify-center'>
-                            <Link
-                                to='/dashboard/user'
-                                className='bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-8 rounded-lg transition-colors'
-                            >
-                                Ver Mis Pedidos
-                            </Link>
-                            <Link
-                                to='/shop'
-                                className='bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-8 rounded-lg transition-colors'
-                            >
-                                Seguir Comprando
-                            </Link>
-                        </div>
-                    </div>
-                </div>
-            </Container>
-        );
-    }
-
-    if (!order) {
-        return (
-            <Container>
-                <div className='min-h-screen py-12 flex items-center justify-center'>
-                    <div className='text-center'>
-                        <span className='material-symbols-outlined text-red-400' style={{fontSize: '80px'}}>
-                            error
-                        </span>
-                        <h2 className='text-3xl font-bold text-secondary mt-6 mb-4'>
-                            Pedido no encontrado
-                        </h2>
-                        <Link
-                            to='/shop'
-                            className='inline-block bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-8 rounded-lg transition-colors'
-                        >
-                            Volver a la Tienda
-                        </Link>
-                    </div>
-                </div>
-            </Container>
-        );
-    }
-
-    const getPaymentMethodText = (method) => {
-        const methods = {
-            'transferencia': 'Transferencia Bancaria',
-            'contrareembolso': 'Contrareembolso',
-            'tarjeta': 'Tarjeta de Crédito/Débito',
-            'stripe': 'Tarjeta (Stripe)',
-            'paypal': 'PayPal',
-            'revolut_pay': 'Revolut Pay',
-            'card': 'Tarjeta',
-            'apple_pay': 'Apple Pay',
-            'google_pay': 'Google Pay'
+            } finally {
+                if (active) setLoading(false);
+            }
         };
-        return methods[method] || method;
-    };
+
+        fetchOrder();
+        return () => {
+            active = false;
+        };
+    }, [isAuth, orderId, reloadKey]);
+
+    // Mientras Stripe confirma el pago, se vuelve a leer el pedido hasta que cambie su estado.
+    useEffect(() => {
+        if (!isAuth || !order || order.paymentFlow !== 'stripe_checkout' || order.paymentStatus !== 'pendiente') {
+            return undefined;
+        }
+
+        const timer = setInterval(async () => {
+            try {
+                const res = await axios.get(`${URLDevelopment}/api/order/${order._id}`, {
+                    headers: {
+                        'x-auth-token': localStorage.getItem('token')
+                    }
+                });
+                setOrder((previous) => {
+                    if (!previous || String(previous._id) !== String(res.data._id)) return previous;
+                    return res.data;
+                });
+            } catch (err) {
+                // Un fallo puntual de red no detiene la espera: se reintenta en el siguiente ciclo.
+            }
+        }, POLL_INTERVAL_MS);
+
+        return () => clearInterval(timer);
+    }, [isAuth, order?._id, order?.paymentFlow, order?.paymentStatus]);
+
+    // Solo se quita del carrito lo comprado cuando el servidor confirma el pago.
+    useEffect(() => {
+        if (!order || order.paymentStatus !== 'pagado') return;
+        if (clearedOrderRef.current === order._id) return;
+
+        let pendingId = null;
+        try {
+            pendingId = sessionStorage.getItem(PENDING_ORDER_STORAGE_KEY);
+        } catch (err) {
+            pendingId = null;
+        }
+        if (pendingId && String(pendingId) === String(order._id)) {
+            dispatch(removeOrderedItems(order.items));
+            clearedOrderRef.current = order._id;
+            try {
+                sessionStorage.removeItem(PENDING_ORDER_STORAGE_KEY);
+            } catch (err) {
+                // El carrito ya se ha actualizado en memoria; no pasa nada si no se puede limpiar la marca.
+            }
+        }
+    }, [order, dispatch]);
 
     const handleDownloadInvoice = async () => {
         if (!order) return;
@@ -182,17 +137,17 @@ const OrderConfirmation = () => {
                 responseType: 'blob'
             };
             const res = await axios.get(`${URLDevelopment}/api/order/${order._id}/invoice`, config);
-            
+
             const blob = new Blob([res.data], { type: 'application/pdf' });
             const url = window.URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = url;
-            link.download = `factura-${order.orderNumber}.pdf`;
+            link.download = `factura-${order.invoiceNumber || order.orderNumber}.pdf`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
             window.URL.revokeObjectURL(url);
-            
+
             toast.success('Factura descargada correctamente');
         } catch (error) {
             console.error('Error al descargar factura:', error);
@@ -201,8 +156,6 @@ const OrderConfirmation = () => {
             setDownloadingInvoice(false);
         }
     };
-
-    const taxIncluded = Number(order.pricingVersion) >= 2;
 
     const getStatusColor = (status) => {
         const colors = {
@@ -215,6 +168,163 @@ const OrderConfirmation = () => {
         };
         return colors[status] || 'bg-gray-100 text-gray-800';
     };
+
+    if (loading || authLoading) {
+        return (
+            <Container>
+                <div className='min-h-screen py-12 flex items-center justify-center px-4'>
+                    <div className='text-center'>
+                        <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '60px'}}>
+                            progress_activity
+                        </span>
+                        <p className='text-gray-600 mt-4 text-lg'>Cargando pedido...</p>
+                    </div>
+                </div>
+            </Container>
+        );
+    }
+
+    if (!order) {
+        return (
+            <Container>
+                <div className='min-h-screen py-12 flex items-center justify-center px-4'>
+                    <div className='text-center max-w-md'>
+                        <span className='material-symbols-outlined text-red-400' style={{fontSize: '80px'}}>
+                            error
+                        </span>
+                        <h2 className='text-2xl sm:text-3xl font-bold text-secondary mt-6 mb-4 break-words'>
+                            {error || 'Pedido no encontrado'}
+                        </h2>
+                        {canRetry && (
+                            <button
+                                type='button'
+                                onClick={() => setReloadKey((value) => value + 1)}
+                                className='mb-4 inline-block bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-8 rounded-lg transition-colors'
+                            >
+                                Reintentar
+                            </button>
+                        )}
+                        <div className='flex flex-col sm:flex-row gap-3 justify-center mt-2'>
+                            <Link
+                                to='/dashboard/user'
+                                className='bg-gray-200 hover:bg-gray-300 text-secondary font-bold py-3 px-6 rounded-lg transition-colors'
+                            >
+                                Mis Pedidos
+                            </Link>
+                            <Link
+                                to='/shop'
+                                className='bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-6 rounded-lg transition-colors'
+                            >
+                                Volver a la Tienda
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            </Container>
+        );
+    }
+
+    if (order.paymentFlow === 'stripe_checkout' && order.paymentStatus === 'pendiente') {
+        return (
+            <Container>
+                <div className='min-h-screen py-12 px-4'>
+                    <div className='max-w-2xl mx-auto text-center'>
+                        <div className='w-20 h-20 sm:w-24 sm:h-24 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-6'>
+                            <span className='material-symbols-outlined text-primary animate-spin' style={{fontSize: '56px'}}>
+                                progress_activity
+                            </span>
+                        </div>
+                        <h1 className='text-2xl sm:text-4xl font-bold text-secondary mb-3'>
+                            Estamos confirmando tu pago
+                        </h1>
+                        <p className='text-gray-600 mb-6 break-words'>
+                            Hemos recibido tu pedido {order.orderNumber} y estamos esperando el aviso de Stripe.
+                            Esta página se actualiza sola en unos segundos.
+                        </p>
+                        <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 mb-6 text-left'>
+                            <div className='flex flex-wrap justify-between gap-2'>
+                                <span className='text-gray-600'>Número de pedido</span>
+                                <span className='font-bold text-secondary'>{order.orderNumber}</span>
+                            </div>
+                            <div className='flex flex-wrap justify-between gap-2 mt-2'>
+                                <span className='text-gray-600'>Total</span>
+                                <span className='font-bold text-primary'>{order.totalPrice.toFixed(2)}€</span>
+                            </div>
+                            <div className='flex flex-wrap justify-between gap-2 mt-2'>
+                                <span className='text-gray-600'>Estado</span>
+                                <span className='font-semibold text-yellow-700'>Pendiente de confirmación</span>
+                            </div>
+                        </div>
+                        <p className='text-sm text-gray-600 mb-6'>
+                            Si abandonaste el pago, tu carrito se conserva y este pedido no se cobrará.
+                        </p>
+                        <div className='flex flex-col sm:flex-row gap-3 justify-center'>
+                            <Link
+                                to='/carrito'
+                                className='bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-6 rounded-lg transition-colors'
+                            >
+                                Volver al Carrito
+                            </Link>
+                            <Link
+                                to='/shop'
+                                className='bg-gray-200 hover:bg-gray-300 text-secondary font-bold py-3 px-6 rounded-lg transition-colors'
+                            >
+                                Seguir Comprando
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            </Container>
+        );
+    }
+
+    if (order.paymentFlow === 'stripe_checkout' && order.paymentStatus === 'rechazado') {
+        return (
+            <Container>
+                <div className='min-h-screen py-12 px-4'>
+                    <div className='max-w-2xl mx-auto text-center'>
+                        <div className='w-20 h-20 sm:w-24 sm:h-24 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6'>
+                            <span className='material-symbols-outlined text-red-600' style={{fontSize: '56px'}}>
+                                cancel
+                            </span>
+                        </div>
+                        <h1 className='text-2xl sm:text-4xl font-bold text-secondary mb-3'>
+                            El pago no se ha completado
+                        </h1>
+                        <p className='text-gray-600 mb-6 break-words'>
+                            No se ha podido confirmar el pago del pedido {order.orderNumber}. No se ha cobrado nada y tu carrito se conserva.
+                        </p>
+                        <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 mb-6 text-left'>
+                            <div className='flex flex-wrap justify-between gap-2'>
+                                <span className='text-gray-600'>Número de pedido</span>
+                                <span className='font-bold text-secondary'>{order.orderNumber}</span>
+                            </div>
+                            <div className='flex flex-wrap justify-between gap-2 mt-2'>
+                                <span className='text-gray-600'>Estado del pago</span>
+                                <span className='font-semibold text-red-700'>Rechazado</span>
+                            </div>
+                        </div>
+                        <div className='flex flex-col sm:flex-row gap-3 justify-center'>
+                            <Link
+                                to='/carrito'
+                                className='bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-6 rounded-lg transition-colors'
+                            >
+                                Volver al Carrito
+                            </Link>
+                            <Link
+                                to='/shop'
+                                className='bg-gray-200 hover:bg-gray-300 text-secondary font-bold py-3 px-6 rounded-lg transition-colors'
+                            >
+                                Seguir Comprando
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            </Container>
+        );
+    }
+
+    const taxIncluded = Number(order.pricingVersion) >= 2;
 
     return (
         <Container>
@@ -343,7 +453,7 @@ const OrderConfirmation = () => {
                                 Método de Pago
                             </h2>
                             <p className='text-gray-700 font-semibold'>
-                                {getPaymentMethodText(order.paymentMethod)}
+                                {paymentMethodLabel(order.paymentMethod)}
                             </p>
                             {order.paymentMethod === 'transferencia' && (
                                 <div className='mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg'>

@@ -220,9 +220,12 @@ const generateInvoice = (order) => {
             // Método de pago
             const paymentMethods = {
                 'tarjeta': 'Tarjeta de crédito/débito',
+                'card': 'Tarjeta',
                 'paypal': 'PayPal',
                 'stripe': 'Pago con tarjeta',
                 'revolut_pay': 'Revolut Pay',
+                'apple_pay': 'Apple Pay',
+                'google_pay': 'Google Pay',
                 'transferencia': 'Transferencia bancaria',
                 'contrareembolso': 'Contra reembolso'
             };

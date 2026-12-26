@@ -907,9 +907,10 @@ describe('Reservas de existencias y cupón (#45)', () => {
         expect((await Product.findById(product2._id)).quantity).toBe(1);
     });
 
-    test('la web antigua no vende ni usa el cupón reservado por otro', async () => {
+    test('las rutas antiguas ya no existen y lo reservado sigue protegido', async () => {
         const product = await createProduct({ price: 100, quantity: 1 });
         const created = await createCheckout(product, { token }).expect(200);
+        expect(created.body.orderId).toBeTruthy();
 
         const quote = await request(app)
             .post('/api/order/quote')
@@ -917,37 +918,34 @@ describe('Reservas de existencias y cupón (#45)', () => {
             .expect(400);
         expect(quote.body.code).toBe('INSUFFICIENT_STOCK');
 
-        const legacyOrder = await request(app)
-            .post('/api/order')
-            .set('x-auth-token', otherToken)
-            .send({
+        const removedPayloads = [
+            ['/api/order', {
                 items: [{ product: product._id.toString(), quantity: 1 }],
                 shippingAddress,
                 paymentMethod: 'transferencia',
                 expectedTotal: 100
-            });
-        expect(legacyOrder.status).toBe(400);
-        expect(legacyOrder.body.code).toBe('INSUFFICIENT_STOCK');
-        expect(JSON.stringify(legacyOrder.body)).not.toMatch(/stack|Mongo|ObjectId|reservedOrderIds/i);
-
-        const paymentIntent = await request(app)
-            .post('/api/stripe/create-payment-intent')
-            .set('x-auth-token', otherToken)
-            .send({
+            }],
+            ['/api/order/create-payment-intent', {
+                items: [{ product: product._id.toString(), quantity: 1 }],
+                expectedTotal: 100
+            }],
+            ['/api/stripe/create-payment-intent', {
                 items: [{ product: product._id.toString(), quantity: 1 }],
                 paymentMethodType: 'card',
                 expectedTotal: 100
-            });
-        expect(paymentIntent.status).toBe(400);
-        expect(paymentIntent.body.code).toBe('INSUFFICIENT_STOCK');
-
-        expect(await Order.countDocuments()).toBe(1);
-        expect((await getRawProduct(product._id)).quantity).toBe(0);
+            }]
+        ];
+        for (const [route, payload] of removedPayloads) {
+            const response = await request(app)
+                .post(route)
+                .set('x-auth-token', otherToken)
+                .send(payload);
+            expect(response.status).toBe(404);
+        }
 
         const product2 = await createProduct({ name: 'Cupón reservado', price: 100, quantity: 5 });
         const coupon = await createCoupon({ code: 'RESERVADO', usageLimit: 1 });
-        const withCoupon = await createCheckout(product2, { token, couponCode: 'RESERVADO' }).expect(200);
-        expect(created.body.orderId).toBeTruthy();
+        const withCoupon = await createCheckout(product2, { token: otherToken, couponCode: 'RESERVADO' }).expect(200);
 
         const couponQuote = await request(app)
             .post('/api/order/quote')
@@ -957,6 +955,12 @@ describe('Reservas de existencias y cupón (#45)', () => {
             })
             .expect(200);
         expect(couponQuote.body.coupon).toMatchObject({ applied: false, reason: 'exhausted' });
+
+        const couponApply = await request(app)
+            .post('/api/coupon/apply/RESERVADO')
+            .set('x-auth-token', otherToken)
+            .send({});
+        expect(couponApply.status).toBe(404);
 
         const legacyWithCoupon = await request(app)
             .post('/api/order')
@@ -968,26 +972,16 @@ describe('Reservas de existencias y cupón (#45)', () => {
                 couponCode: 'RESERVADO',
                 expectedTotal: 90
             });
-        expect(legacyWithCoupon.status).toBe(409);
-        expect(legacyWithCoupon.body.code).toBe('TOTAL_CHANGED');
+        expect(legacyWithCoupon.status).toBe(404);
 
-        // El flujo antiguo sigue funcionando cuando no hay nada reservado.
-        const product3 = await createProduct({ name: 'Web antigua normal', price: 100, quantity: 5 });
-        const normal = await request(app)
-            .post('/api/order')
-            .set('x-auth-token', otherToken)
-            .send({
-                items: [{ product: product3._id.toString(), quantity: 1 }],
-                shippingAddress,
-                paymentMethod: 'transferencia',
-                expectedTotal: 100
-            })
-            .expect(201);
-        expect(normal.body.totalPrice).toBe(100);
-        expect((await Product.findById(product3._id)).quantity).toBe(4);
-        expect(withCoupon.body.orderId).toBeTruthy();
-        expect((await Coupon.findById(coupon._id)).usedCount).toBe(1);
-        expect(await Order.countDocuments()).toBe(3);
+        expect(await Order.countDocuments()).toBe(2);
+        expect((await getRawProduct(product._id)).quantity).toBe(0);
+        expect((await getRawProduct(product._id)).reservedOrderIds.map(String)).toEqual([created.body.orderId]);
+
+        const afterCoupon = await getRawCoupon(coupon._id);
+        expect(afterCoupon.usedCount).toBe(1);
+        expect(afterCoupon.reservedOrderIds.map(String)).toEqual([withCoupon.body.orderId]);
+        expect(afterCoupon.countedOrderIds).toEqual([]);
     });
 
     test('doble clic simultáneo del mismo usuario: una reserva, una sesión idempotente y sin campos internos', async () => {

@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import axios from 'axios';
 import Container from '../components/container/Container';
 import { URLDevelopment } from '../helpers/URL';
+import { paymentMethodLabel } from '../helpers/paymentMethodLabel';
 
 const UserDashboard = () => {
     const navigate = useNavigate();
@@ -423,8 +424,8 @@ const UserDashboard = () => {
                                                         <p className='text-sm text-gray-600 mb-2'>
                                                             <span className='font-semibold'>Productos:</span> {order.items.length}
                                                         </p>
-                                                        <p className='text-sm text-gray-600 capitalize'>
-                                                            <span className='font-semibold'>Pago:</span> {order.paymentMethod}
+                                                        <p className='text-sm text-gray-600'>
+                                                            <span className='font-semibold'>Pago:</span> {paymentMethodLabel(order.paymentMethod)}
                                                         </p>
                                                     </div>
                                                     <div>

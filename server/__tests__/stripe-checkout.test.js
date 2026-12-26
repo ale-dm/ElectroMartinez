@@ -241,7 +241,9 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(params.line_items[0].price_data.currency).toBe('eur');
         expect(params.metadata.orderId).toBe(response.body.orderId);
         expect(params.client_reference_id).toBe(response.body.orderId);
-        expect(params.return_url).toContain('{CHECKOUT_SESSION_ID}');
+        expect(params.return_url).toBe(
+            `http://localhost:5173/pedido-confirmado/${response.body.orderId}?session_id={CHECKOUT_SESSION_ID}`
+        );
 
         const order = await Order.findById(response.body.orderId);
         expect(order.user.toString()).toBe(user._id.toString());

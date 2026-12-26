@@ -1,6 +1,6 @@
 # ElectroMartinez — instrucciones del proyecto
 
-Tienda en línea de electrodomésticos: catálogo, carrito, pagos con Stripe y PayPal, facturas y panel de administración. MongoDB con Mongoose, Express y React con Vite, Redux y Tailwind. Todo en español.
+Tienda en línea de electrodomésticos: catálogo, carrito, pagos con Stripe Checkout (solo modo de prueba), facturas y panel de administración. MongoDB con Mongoose, Express y React con Vite, Redux y Tailwind. Todo en español.
 
 - `server/`: API de Express (`routes/`, `models/`, `middleware/`, `services/`, `config/`) y tests en `__tests__/`.
 - `client/`: web de React. Se publica en Vercel (`client/vercel.json`).
