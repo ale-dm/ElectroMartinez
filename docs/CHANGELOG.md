@@ -2,6 +2,16 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (dependencias del servidor sin vulnerabilidades graves)
+
+- Fix #63 (DT-01): actualizadas las dependencias de `server/` con avisos de `npm audit` dentro de la misma versión mayor: `body-parser` 2.2.2→2.4.0, `express-rate-limit` 8.2.1→8.7.6, `lodash` 4.17.23→4.18.1, `mongoose` 9.1.5→9.13.6, `morgan` 1.10.1→1.12.1, `multer` 2.0.2→2.5.0 y `resend` 6.8.0→6.51.2; en desarrollo, `jest` 30.2.0→30.5.2 y `mongodb-memory-server` 11.3.0→12.1.0. Sin cambios de código de la aplicación.
+- Transitivas principales: `mongodb` 7.0.0→7.9.1 en `mongoose` y 7.5.0→7.10.1 en `mongodb-memory-server` (con `bson` 7.4.0, `mongodb-connection-string-url` 7.0.3, `kareem` 3.4.1, `mquery` 6.0.1 y `sift` 17.1.4), `ip-address` 10.0.1→10.7.8, `proxy-addr` 2.0.7→2.0.8, `qs` 6.14.1→6.17.2, `path-to-regexp` 8.3.0→8.4.2 y `semver` 7.8.5→7.8.6. `resend` 6.51.2 cambia `svix`/`uuid` por `standardwebhooks` 1.1.1 y `postal-mime` 2.7.6.
+- `mongodb-memory-server` 12.1.0 es un salto de versión mayor solo de desarrollo, revisado: sus cambios incompatibles afectan a MongoDB anterior a 4.4 y al mapeo de distribuciones/versión binaria por defecto; el código solo usa `MongoMemoryServer.create()` y `getUri()`. Exige Node ≥20.19 (el CI usa 22 y el contenedor de dev 24), así que el README sube el mínimo de Node 18 a 20.19.
+- El driver `mongodb` 7.9.1 que trae `mongoose` carga `os` con `import()` dinámico y Jest no lo permite sin `--experimental-vm-modules`: los scripts `test`, `test:watch` y `test:coverage` de `server/package.json` llaman a Jest con esa opción de Node. En ejecución normal del servidor no hace falta.
+- `npm audit` antes: 36 avisos (1 bajo, 16 moderados, 13 altos, 6 críticos); `npm audit --omit=dev`, 15 (6 moderados, 6 altos, 3 críticos). Después: `npm audit --omit=dev` sin avisos; `npm audit`, 18 moderados solo de desarrollo (`jest`→`glob`/`minimatch`, apuntado en DT-01). La auditoría de `client/` (26 avisos, 2 críticos) queda apuntada como DT-02 sin tocar sus dependencias.
+- Paquetes declarados que el código no usa: `formidable` no aparece en `server/` y `express-mongo-sanitize` está importado pero con el middleware desactivado; no se quitan en esta PR para no ampliar el cambio.
+- Comprobado: `npm ci` limpio en `server/`, `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 16 suites y 160 pruebas en verde. Prueba manual apuntada en `docs/planificacion/TAREAS.md` (T-50).
+
 ## 2026-12-26 (productos: la API pública oculta los campos internos de gestión)
 
 - Fix #27: las rutas públicas y de cliente de `server/routes/product.route.js` (`list`, `featured`, `by-category`, `filter`, `search`, `recommendations`, `recently-viewed` y la ficha `/:productId`) dejan de devolver `costPrice`, `wholesalePrice`, `supplier`, `warehouseLocation`, `minStock`, `maxStock` y `restockDays`. La web pública no usaba ninguno y los precios, descuentos y existencias que ve el cliente no cambian. La ocultación está en `server/services/productVisibility.js`.
