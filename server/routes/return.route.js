@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Return = require('../models/Return');
 const Order = require('../models/Order');
@@ -6,80 +7,132 @@ const auth = require('../middleware/auth');
 const adminAuth = require('../middleware/adminAuth');
 const { sendEmail, returnConfirmationEmail, returnStatusEmail } = require('../services/emailService');
 const { generateReturnLabel } = require('../services/pdfService');
+const {
+    ACTIVE_STATUSES,
+    ReturnError,
+    isReturnStatus,
+    canTransition,
+    assertTransition,
+    parseRequestedReturnItems,
+    validateRequestedQuantities,
+    calculateRefundLimit,
+    normalizeRefundAmountCents
+} = require('../services/returnService');
+
+const RETURN_REASONS = ['defectuoso', 'no_funciona', 'diferente_al_pedido', 'danado_en_envio', 'no_lo_quiero', 'otro'];
+
+const isValidId = (id) => typeof id === 'string' && mongoose.isValidObjectId(id);
+
+const orderItemProductId = (product) => {
+    if (!product) return '';
+    if (typeof product === 'string') return product;
+    if (typeof product === 'object' && product._id) return String(product._id);
+    return String(product);
+};
+
+const handleRouteError = (res, error, logMessage) => {
+    if (error instanceof ReturnError) {
+        return res.status(error.status).json({
+            message: error.message,
+            ...(error.code ? { code: error.code } : {})
+        });
+    }
+    console.error(logMessage, error);
+    return res.status(500).json({ message: 'Error del servidor' });
+};
 
 // @route   POST /api/returns
 // @desc    Crear solicitud de devolución
 // @access  Private
 router.post('/', auth, async (req, res) => {
     try {
-        const { orderId, items, reason, description } = req.body;
+        const { orderId, items, reason, description } = req.body || {};
+
+        if (!isValidId(orderId)) {
+            return res.status(404).json({ message: 'Pedido no encontrado' });
+        }
 
         // Verificar que el pedido existe y pertenece al usuario
         const order = await Order.findById(orderId).populate('user', 'name email');
-        
+
         if (!order) {
             return res.status(404).json({ message: 'Pedido no encontrado' });
         }
 
-        if (order.user._id.toString() !== req.user.id) {
+        if (!order.user || order.user._id.toString() !== req.user.id) {
             return res.status(403).json({ message: 'No autorizado' });
         }
 
         // Verificar que el pedido está entregado
         if (!['entregado'].includes(order.orderStatus)) {
-            return res.status(400).json({ 
-                message: 'Solo se pueden devolver pedidos entregados' 
+            return res.status(400).json({
+                message: 'Solo se pueden devolver pedidos entregados'
             });
         }
 
         // Verificar que está dentro del plazo de devolución (30 días)
         const deliveredDate = order.deliveredAt || order.updatedAt;
         const daysSinceDelivery = Math.floor((Date.now() - new Date(deliveredDate)) / (1000 * 60 * 60 * 24));
-        
+
         if (daysSinceDelivery > 30) {
-            return res.status(400).json({ 
-                message: 'El plazo de devolución de 30 días ha expirado' 
+            return res.status(400).json({
+                message: 'El plazo de devolución de 30 días ha expirado'
             });
         }
 
+        const orderReturns = await Return.find({ order: orderId });
+
         // Verificar que no existe una devolución activa para este pedido
-        const existingReturn = await Return.findOne({ 
-            order: orderId, 
-            status: { $nin: ['rechazada', 'cancelada', 'reembolsada'] } 
-        });
+        const existingReturn = orderReturns.find((item) => ACTIVE_STATUSES.includes(item.status || 'pendiente'));
 
         if (existingReturn) {
-            return res.status(400).json({ 
+            return res.status(400).json({
                 message: 'Ya existe una solicitud de devolución para este pedido',
                 returnNumber: existingReturn.returnNumber
             });
         }
 
-        // Validar que los items pertenecen al pedido
-        const orderItemIds = order.items.map(item => item.product.toString());
+        if (!RETURN_REASONS.includes(reason)) {
+            return res.status(400).json({ message: 'Motivo de devolución no válido' });
+        }
+
+        const requestedTotals = parseRequestedReturnItems(items);
+
+        // Validar que los productos están en el pedido y que no se superan las unidades pendientes
+        validateRequestedQuantities({ order, returns: orderReturns, requestedTotals });
+
+        const returnItems = [];
+        const reasonByProduct = new Map();
         for (const item of items) {
-            if (!orderItemIds.includes(item.product)) {
-                return res.status(400).json({ 
-                    message: 'Producto no encontrado en el pedido' 
-                });
+            const productId = item.product.trim();
+            const itemReason = item.reason || reason;
+            if (!RETURN_REASONS.includes(itemReason)) {
+                return res.status(400).json({ message: 'Motivo de devolución no válido' });
+            }
+            if (!reasonByProduct.has(productId)) {
+                reasonByProduct.set(productId, itemReason);
             }
         }
 
-        // Calcular el monto de reembolso
-        let refundAmount = 0;
-        const returnItems = items.map(item => {
-            const orderItem = order.items.find(oi => oi.product.toString() === item.product);
-            const itemTotal = orderItem.price * item.quantity;
-            refundAmount += itemTotal;
-            
-            return {
-                product: item.product,
+        for (const [productId, quantity] of requestedTotals) {
+            const itemReason = reasonByProduct.get(productId) || reason;
+            const orderItem = order.items.find((oi) => orderItemProductId(oi.product) === productId);
+            returnItems.push({
+                product: orderItem.product,
                 name: orderItem.name,
-                quantity: item.quantity,
+                quantity,
                 price: orderItem.price,
                 image: orderItem.image,
-                reason: item.reason || reason
-            };
+                reason: itemReason
+            });
+        }
+
+        // Calcular el importe máximo reembolsable (lo pagado por estas unidades,
+        // con el cupón repartido en proporción y descontando reembolsos anteriores)
+        const limit = calculateRefundLimit({
+            order,
+            previousReturns: orderReturns,
+            items: returnItems
         });
 
         // Crear la devolución
@@ -89,11 +142,20 @@ router.post('/', auth, async (req, res) => {
             items: returnItems,
             reason: reason,
             description: description,
-            refundAmount: refundAmount,
+            refundAmount: limit.capAmount,
             refundMethod: order.paymentMethod === 'contrareembolso' ? 'transferencia' : 'original'
         });
 
-        await returnRequest.save();
+        try {
+            await returnRequest.save();
+        } catch (saveError) {
+            if (saveError && saveError.code === 11000) {
+                return res.status(400).json({
+                    message: 'Ya existe una solicitud de devolución para este pedido'
+                });
+            }
+            throw saveError;
+        }
 
         // Enviar email de confirmación
         try {
@@ -114,8 +176,7 @@ router.post('/', auth, async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error creando devolución:', error);
-        res.status(500).json({ message: 'Error del servidor', error: error.message });
+        return handleRouteError(res, error, 'Error creando devolución:');
     }
 });
 
@@ -140,6 +201,9 @@ router.get('/user', auth, async (req, res) => {
 // @access  Private
 router.get('/:id', auth, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) {
+            return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
         const returnRequest = await Return.findById(req.params.id)
             .populate('order', 'orderNumber totalPrice shippingAddress createdAt items')
             .populate('user', 'name email');
@@ -165,6 +229,9 @@ router.get('/:id', auth, async (req, res) => {
 // @access  Private
 router.get('/:id/label', auth, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) {
+            return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
         const returnRequest = await Return.findById(req.params.id)
             .populate('order', 'orderNumber');
 
@@ -237,21 +304,77 @@ router.get('/admin/all', [auth, adminAuth], async (req, res) => {
 // @access  Admin
 router.put('/admin/:id/status', [auth, adminAuth], async (req, res) => {
     try {
-        const { status, adminNotes, refundAmount, rejectReason } = req.body;
+        const body = req.body || {};
+        const { status, adminNotes, refundAmount, rejectReason } = body;
+
+        if (!isValidId(req.params.id)) {
+            return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
 
         const returnRequest = await Return.findById(req.params.id)
             .populate('user', 'name email')
-            .populate('order', 'orderNumber');
+            .populate('order', 'orderNumber totalPrice');
 
         if (!returnRequest) {
             return res.status(404).json({ message: 'Devolución no encontrada' });
         }
 
-        const oldStatus = returnRequest.status;
+        const oldStatus = returnRequest.status || 'pendiente';
+        if (!isReturnStatus(status)) {
+            return res.status(400).json({ message: 'Estado de devolución no válido' });
+        }
+        assertTransition(oldStatus, status);
+
+        const orderId = returnRequest.order && returnRequest.order._id
+            ? returnRequest.order._id
+            : returnRequest.order;
+        const order = await Order.findById(orderId);
+        if (!order) {
+            return res.status(404).json({ message: 'Pedido no encontrado' });
+        }
+
+        const otherReturns = await Return.find({
+            order: orderId,
+            _id: { $ne: returnRequest._id }
+        });
+        const limit = calculateRefundLimit({
+            order,
+            previousReturns: otherReturns,
+            items: returnRequest.items
+        });
+
+        const hasRefundAmount = Object.prototype.hasOwnProperty.call(body, 'refundAmount')
+            && refundAmount !== undefined
+            && refundAmount !== null;
+        if (hasRefundAmount) {
+            const cents = normalizeRefundAmountCents(refundAmount);
+            if (cents > limit.capCents) {
+                throw new ReturnError(
+                    `El importe de reembolso no puede superar ${limit.capAmount.toFixed(2)} €`,
+                    400,
+                    'REFUND_AMOUNT_EXCEEDS_CAP'
+                );
+            }
+            returnRequest.refundAmount = cents / 100;
+        }
+
+        if (status === 'reembolsada') {
+            const currentAmount = returnRequest.refundAmount === undefined || returnRequest.refundAmount === null
+                ? 0
+                : returnRequest.refundAmount;
+            const currentCents = normalizeRefundAmountCents(Number(currentAmount));
+            if (currentCents > limit.capCents) {
+                throw new ReturnError(
+                    `El importe de reembolso no puede superar ${limit.capAmount.toFixed(2)} €`,
+                    400,
+                    'REFUND_AMOUNT_EXCEEDS_CAP'
+                );
+            }
+        }
+
         returnRequest.status = status;
 
         if (adminNotes) returnRequest.adminNotes = adminNotes;
-        if (refundAmount) returnRequest.refundAmount = refundAmount;
         if (rejectReason) returnRequest.rejectReason = rejectReason;
 
         // Acciones según el nuevo estado
@@ -307,8 +430,7 @@ router.put('/admin/:id/status', [auth, adminAuth], async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error actualizando devolución:', error);
-        res.status(500).json({ message: 'Error del servidor', error: error.message });
+        return handleRouteError(res, error, 'Error actualizando devolución:');
     }
 });
 
@@ -317,12 +439,23 @@ router.put('/admin/:id/status', [auth, adminAuth], async (req, res) => {
 // @access  Admin
 router.put('/admin/:id/inspection', [auth, adminAuth], async (req, res) => {
     try {
-        const { condition, notes, images } = req.body;
+        const { condition, notes, images } = req.body || {};
+
+        if (!isValidId(req.params.id)) {
+            return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
 
         const returnRequest = await Return.findById(req.params.id);
 
         if (!returnRequest) {
             return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
+
+        const currentStatus = returnRequest.status || 'pendiente';
+        if (!canTransition(currentStatus, 'inspeccion')) {
+            return res.status(400).json({
+                message: 'Solo se puede pasar a inspección una devolución recibida'
+            });
         }
 
         returnRequest.inspection = {
@@ -353,6 +486,10 @@ router.put('/admin/:id/inspection', [auth, adminAuth], async (req, res) => {
 // @access  Private
 router.delete('/:id', auth, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) {
+            return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
+
         const returnRequest = await Return.findById(req.params.id);
 
         if (!returnRequest) {
@@ -365,9 +502,9 @@ router.delete('/:id', auth, async (req, res) => {
         }
 
         // Solo se puede cancelar si está pendiente
-        if (returnRequest.status !== 'pendiente') {
-            return res.status(400).json({ 
-                message: 'Solo se pueden cancelar devoluciones pendientes' 
+        if (!canTransition(returnRequest.status || 'pendiente', 'cancelada')) {
+            return res.status(400).json({
+                message: 'Solo se pueden cancelar devoluciones pendientes'
             });
         }
 

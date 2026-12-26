@@ -189,7 +189,17 @@ returnSchema.virtual('daysRemaining').get(function() {
 
 // Índices para búsquedas frecuentes
 returnSchema.index({ user: 1, status: 1 });
-returnSchema.index({ order: 1 });
+// Como mucho una devolución activa por pedido, también con dos peticiones a la vez.
+returnSchema.index(
+    { order: 1 },
+    {
+        name: 'order_1_active_unique',
+        unique: true,
+        partialFilterExpression: {
+            status: { $in: ['pendiente', 'aprobada', 'recibida', 'inspeccion'] }
+        }
+    }
+);
 returnSchema.index({ status: 1, createdAt: -1 });
 
 // Métodos de motivos legibles

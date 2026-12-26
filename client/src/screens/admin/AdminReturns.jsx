@@ -7,6 +7,26 @@ import AdminSidebar from '../../components/admin/AdminSidebar';
 import Breadcrumbs from '../../components/admin/Breadcrumbs';
 import { URLDevelopment } from '../../helpers/URL';
 
+const ALLOWED_TRANSITIONS = {
+    pendiente: ['aprobada', 'rechazada', 'cancelada'],
+    aprobada: ['recibida', 'rechazada'],
+    recibida: ['inspeccion', 'reembolsada', 'rechazada'],
+    inspeccion: ['reembolsada', 'rechazada'],
+    reembolsada: [],
+    rechazada: [],
+    cancelada: []
+};
+
+const STATUS_LABELS = {
+    pendiente: 'Pendiente',
+    aprobada: 'Aprobada',
+    recibida: 'Recibida',
+    inspeccion: 'En Inspección',
+    reembolsada: 'Reembolsada',
+    rechazada: 'Rechazada',
+    cancelada: 'Cancelada'
+};
+
 const AdminReturns = () => {
     const navigate = useNavigate();
     const { isAuthenticated, user } = useSelector(state => state.auth);
@@ -51,8 +71,9 @@ const AdminReturns = () => {
     };
 
     const handleOpenModal = (returnItem) => {
+        const nextStatuses = ALLOWED_TRANSITIONS[returnItem.status] || [];
         setSelectedReturn(returnItem);
-        setNewStatus(returnItem.status);
+        setNewStatus(nextStatuses[0] || '');
         setAdminNotes(returnItem.adminNotes || '');
         setRejectReason(returnItem.rejectReason || '');
         setShowModal(true);
@@ -85,7 +106,8 @@ const AdminReturns = () => {
             fetchReturns();
         } catch (error) {
             console.error('Error al actualizar:', error);
-            toast.error('Error al actualizar el estado');
+            const errorMsg = error.response?.data?.message || 'Error al actualizar el estado';
+            toast.error(errorMsg);
         } finally {
             setUpdating(false);
         }
@@ -120,6 +142,10 @@ const AdminReturns = () => {
         };
         return reasons[reason] || reason;
     };
+
+    const getAllowedNextStatuses = (returnItem) => (
+        ALLOWED_TRANSITIONS[returnItem?.status] || []
+    );
 
     const breadcrumbItems = [
         { label: 'Dashboard', path: '/dashboard/admin' },
@@ -315,6 +341,11 @@ const AdminReturns = () => {
 
                         {/* Formulario de actualización */}
                         <div className='space-y-4'>
+                            {getAllowedNextStatuses(selectedReturn).length === 0 ? (
+                                <div className='bg-gray-50 rounded-lg p-4 text-sm text-gray-600'>
+                                    Esta devolución está cerrada y no se puede cambiar de estado.
+                                </div>
+                            ) : (
                             <div>
                                 <label className='block text-sm font-medium text-gray-700 mb-1'>
                                     Nuevo Estado
@@ -324,14 +355,14 @@ const AdminReturns = () => {
                                     onChange={(e) => setNewStatus(e.target.value)}
                                     className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary'
                                 >
-                                    <option value='pendiente'>Pendiente</option>
-                                    <option value='aprobada'>Aprobada</option>
-                                    <option value='recibida'>Recibida</option>
-                                    <option value='inspeccion'>En Inspección</option>
-                                    <option value='reembolsada'>Reembolsada</option>
-                                    <option value='rechazada'>Rechazada</option>
+                                    {getAllowedNextStatuses(selectedReturn).map((statusOption) => (
+                                        <option key={statusOption} value={statusOption}>
+                                            {STATUS_LABELS[statusOption] || statusOption}
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
+                            )}
 
                             {newStatus === 'rechazada' && (
                                 <div>
@@ -371,7 +402,7 @@ const AdminReturns = () => {
                                 </button>
                                 <button
                                     onClick={handleUpdateStatus}
-                                    disabled={updating || (newStatus === 'rechazada' && !rejectReason)}
+                                    disabled={updating || !newStatus || (newStatus === 'rechazada' && !rejectReason)}
                                     className='flex-1 py-2 px-4 bg-primary hover:bg-yellow-600 text-white font-semibold rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2'
                                 >
                                     {updating ? (
