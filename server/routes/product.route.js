@@ -1,12 +1,19 @@
 const express = require('express');
 const router = express.Router();
 const Product = require('../models/Product');
+const User = require('../models/User');
 const auth = require('../middleware/auth');
+const optionalAuth = require('../middleware/optionalAuth');
 const adminAuth = require('../middleware/adminAuth');
 const upload = require('../middleware/upload');
 const cloudinary = require('../config/cloudinary');
 const productById = require('../middleware/productById');
 const { applyProductPricing } = require('../services/pricingService');
+const {
+    PUBLIC_SORT_FIELDS,
+    PUBLIC_FILTER_FIELDS,
+    toPublicProduct
+} = require('../services/productVisibility');
 const _ = require('lodash');
 
 const withCurrentPricing = (products) => {
@@ -17,6 +24,63 @@ const withCurrentPricing = (products) => {
     return applyProductPricing(products, now);
 };
 
+const withPublicPricing = (products) => {
+    const now = new Date();
+    if (Array.isArray(products)) {
+        return products.map((product) => toPublicProduct(applyProductPricing(product, now)));
+    }
+    return toPublicProduct(applyProductPricing(products, now));
+};
+
+const parsePublicSort = (sortByRaw, orderRaw, defaults) => {
+    const sortBy = sortByRaw === undefined ? defaults.sortBy : sortByRaw;
+    const order = orderRaw === undefined ? defaults.order : orderRaw;
+
+    if (typeof sortBy !== 'string' || !PUBLIC_SORT_FIELDS.has(sortBy)) {
+        return null;
+    }
+    if (typeof order !== 'string') {
+        return null;
+    }
+
+    const normalizedOrder = order.toLowerCase();
+    if (normalizedOrder !== 'asc' && normalizedOrder !== 'desc') {
+        return null;
+    }
+
+    return { sortBy, order: normalizedOrder };
+};
+
+const isPrimitiveFilterValue = (value) => (
+    value === null || ['string', 'number', 'boolean'].includes(typeof value)
+);
+
+const isSafeFilterValue = (value) => (
+    isPrimitiveFilterValue(value) ||
+    (Array.isArray(value) && value.every(isPrimitiveFilterValue))
+);
+
+const toFiniteNumber = (value) => {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value === 'string' && value.trim() !== '') {
+        const number = Number(value);
+        return Number.isFinite(number) ? number : null;
+    }
+    return null;
+};
+
+const isAdminUser = async (user) => {
+    if (!user || !user.id) return false;
+    try {
+        const found = await User.findById(user.id).select('role').lean();
+        return Boolean(found && found.role !== 0);
+    } catch (error) {
+        return false;
+    }
+};
+
 // @route   GET api/product/list
 // @desc    Get a list of products with filter options
 // @access  Public
@@ -25,13 +89,18 @@ router.get('/list', async (req, res) => {
     let sortBy = req.query.sortBy ? req.query.sortBy : '_id';
     let limit = req.query.limit ? parseInt(req.query.limit) : 6;
 
+    const parsedSort = parsePublicSort(sortBy, order, { sortBy: '_id', order: 'asc' });
+    if (!parsedSort) {
+        return res.status(400).json({ error: 'Parámetros de orden no válidos' });
+    }
+
     try {
         let products = await Product.find({})
             .populate('category')
-            .sort([[sortBy, order]])
+            .sort([[parsedSort.sortBy, parsedSort.order]])
             .limit(limit)
             .exec();
-        res.json(withCurrentPricing(products));
+        res.json(withPublicPricing(products));
     } catch (error) {
         console.log(error);
         res.status(500).send('Invalid querys');
@@ -48,7 +117,7 @@ router.get('/featured', async (req, res) => {
             .sort([['createdAt', 'desc']])
             .limit(8)
             .exec();
-        res.json(withCurrentPricing(products));
+        res.json(withPublicPricing(products));
     } catch (error) {
         console.log(error);
         res.status(500).send('Error al obtener productos destacados');
@@ -87,7 +156,7 @@ router.get('/by-category/:slug', async (req, res) => {
         res.json({
             category: category,
             subcategories: subcategories,
-            products: withCurrentPricing(products)
+            products: withPublicPricing(products)
         });
     } catch (error) {
         console.error('Error al obtener productos por categoría:', error);
@@ -118,33 +187,64 @@ router.get('/categories', async (req, res) => {
 // @desc    filter a Product by price and category
 // @access  Public
 router.post('/filter', async (req, res) => {
-    let order = req.body.order ? req.body.order : 'desc';
-    let sortBy = req.body.sortBy ? req.body.sortBy : '_id';
-    let limit = req.body.limit ? parseInt(req.body.limit) : 100;
-    let skip = parseInt(req.body.skip);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    let sortBy = body.sortBy ? body.sortBy : '_id';
+    let order = body.order ? body.order : 'desc';
+    let limit = body.limit ? parseInt(body.limit) : 100;
+    let parsedSkip = parseInt(body.skip, 10);
+    let skip = Number.isInteger(parsedSkip) && parsedSkip >= 0 ? parsedSkip : 0;
     let findArgs = {};
 
-    for (let key in req.body.filters) {
-        if (req.body.filters[key].length > 0) {
-            if (key === 'price') {
-                findArgs[key] = {
-                    $gte: req.body.filters[key][0],
-                    $lte: req.body.filters[key][1]
-                };
-            } else {
-                findArgs[key] = req.body.filters[key];
-            }
+    const parsedSort = parsePublicSort(sortBy, order, { sortBy: '_id', order: 'desc' });
+    if (!parsedSort) {
+        return res.status(400).json({ error: 'Parámetros de orden no válidos' });
+    }
+
+    const filtersInput = body.filters === undefined ? {} : body.filters;
+    if (!filtersInput || typeof filtersInput !== 'object' || Array.isArray(filtersInput)) {
+        return res.status(400).json({ error: 'Filtros no válidos' });
+    }
+
+    for (const key of Object.keys(filtersInput)) {
+        if (!PUBLIC_FILTER_FIELDS.has(key)) {
+            return res.status(400).json({ error: 'Filtro no válido' });
         }
+
+        const value = filtersInput[key];
+        if (value === undefined || value === null) {
+            continue;
+        }
+
+        if (key === 'price') {
+            if (!Array.isArray(value) || value.length !== 2) {
+                return res.status(400).json({ error: 'Rango de precio no válido' });
+            }
+            const min = toFiniteNumber(value[0]);
+            const max = toFiniteNumber(value[1]);
+            if (min === null || max === null) {
+                return res.status(400).json({ error: 'Rango de precio no válido' });
+            }
+            findArgs.price = { $gte: min, $lte: max };
+            continue;
+        }
+
+        if (!isSafeFilterValue(value)) {
+            return res.status(400).json({ error: 'Filtro no válido' });
+        }
+        if (Array.isArray(value) && value.length === 0) {
+            continue;
+        }
+        findArgs[key] = value;
     }
 
     try {
         let products = await Product.find(findArgs)
             .select('-photo')
             .populate('category')
-            .sort([[sortBy, order]])
+            .sort([[parsedSort.sortBy, parsedSort.order]])
             .skip(skip)
             .limit(limit);
-        res.json(withCurrentPricing(products));
+        res.json(withPublicPricing(products));
     } catch (error) {
         console.log(error);
         res.status(500).send('Products not found');
@@ -236,7 +336,7 @@ router.get('/search', async (req, res) => {
 
         const products = await productsQuery;
 
-        res.json(withCurrentPricing(products));
+        res.json(withPublicPricing(products));
     } catch (error) {
         console.error('Error al buscar productos:', error);
         res.status(500).json({ error: 'Error al buscar productos' });
@@ -476,7 +576,7 @@ router.get('/recommendations', auth, async (req, res) => {
             recommendations = [...recommendations, ...popular];
         }
 
-        res.json(withCurrentPricing(recommendations));
+        res.json(withPublicPricing(recommendations));
     } catch (error) {
         console.error('Error getting recommendations:', error);
         res.status(500).json({ error: 'Server error' });
@@ -503,7 +603,7 @@ router.get('/recently-viewed', auth, async (req, res) => {
             .map(v => v.product)
             .filter(p => p && p.isActive);
 
-        res.json(withCurrentPricing(products));
+        res.json(withPublicPricing(products));
     } catch (error) {
         console.error('Error getting recently viewed:', error);
         res.status(500).json({ error: 'Server error' });
@@ -511,10 +611,14 @@ router.get('/recently-viewed', auth, async (req, res) => {
 });
 
 // @route   GET api/product/:productId
-// @desc    Get a Product information
+// @desc    Get a Product information (administradores ven los campos internos)
 // @access  Public
-router.get('/:productId', productById, (req, res) => {
-    return res.json(req.product);
+router.get('/:productId', optionalAuth, productById, async (req, res) => {
+    const admin = await isAdminUser(req.user);
+    if (admin) {
+        return res.json(req.product);
+    }
+    return res.json(toPublicProduct(req.product));
 });
 
 
