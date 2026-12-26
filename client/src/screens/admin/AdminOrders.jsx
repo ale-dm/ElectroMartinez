@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { paymentMethodLabel } from '../../helpers/paymentMethodLabel';
+import { displayPaymentStatus } from '../../helpers/paymentStatusDisplay';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import axios from 'axios';
@@ -108,7 +109,7 @@ const AdminOrders = () => {
     const filteredOrders = useMemo(() => {
         return orders.filter((order) => {
             const matchStatus = !filters.status || order?.orderStatus === filters.status;
-            const matchPaymentStatus = !filters.paymentStatus || order?.paymentStatus === filters.paymentStatus;
+            const matchPaymentStatus = !filters.paymentStatus || displayPaymentStatus(order) === filters.paymentStatus;
             const matchPaymentMethod = !filters.paymentMethod || order?.paymentMethod === filters.paymentMethod;
 
             return matchStatus && matchPaymentStatus && matchPaymentMethod;
@@ -124,7 +125,8 @@ const AdminOrders = () => {
         const config = {
             pendiente: { bg: 'bg-orange-100', text: 'text-orange-800', label: 'Pendiente' },
             pagado: { bg: 'bg-green-100', text: 'text-green-800', label: 'Pagado' },
-            rechazado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Rechazado' }
+            rechazado: { bg: 'bg-red-100', text: 'text-red-800', label: 'Rechazado' },
+            reembolsado: { bg: 'bg-blue-100', text: 'text-blue-800', label: 'Reembolsado' }
         };
         const paymentConfig = config[status] || config.pendiente;
         return (
@@ -213,9 +215,9 @@ const AdminOrders = () => {
         {
             id: 'paymentStatus',
             header: 'Pago',
-            accessorFn: (order) => order?.paymentStatus ?? '',
+            accessorFn: (order) => displayPaymentStatus(order) ?? '',
             sortingFn: sortingFns.text,
-            cell: ({ row }) => getPaymentBadge(row.original?.paymentStatus)
+            cell: ({ row }) => getPaymentBadge(displayPaymentStatus(row.original))
         },
         {
             id: 'orderStatus',
@@ -341,6 +343,7 @@ const AdminOrders = () => {
                     <option value=''>Todos</option>
                     <option value='pendiente'>Pendiente</option>
                     <option value='pagado'>Pagado</option>
+                    <option value='reembolsado'>Reembolsado</option>
                     <option value='rechazado'>Rechazado</option>
                 </select>
             </div>
