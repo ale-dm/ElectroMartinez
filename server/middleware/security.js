@@ -52,10 +52,22 @@ const publicLimiter = rateLimit({
     },
 });
 
+// Rate limiting para el formulario de contacto (estricto para evitar spam)
+const contactLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000, // 1 hora
+    max: 5, // 5 mensajes por hora por IP
+    message: {
+        error: 'Has enviado demasiados mensajes. Espera un rato antes de intentarlo de nuevo.'
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
 module.exports = {
     generalLimiter,
     authLimiter,
     registerLimiter,
     createLimiter,
-    publicLimiter
+    publicLimiter,
+    contactLimiter
 };

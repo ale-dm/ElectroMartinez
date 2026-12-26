@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import axios from 'axios';
 import Container from '../components/container/Container';
 import SEO from '../components/SEO';
 import { FaPhone, FaEnvelope, FaMapMarkerAlt, FaClock, FaWhatsapp } from 'react-icons/fa';
 import { toast } from 'react-toastify';
+import { URLDevelopment } from '../helpers/URL';
 
 const Contact = () => {
     const [formData, setFormData] = useState({
@@ -13,6 +15,7 @@ const Contact = () => {
     });
 
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const sendingRef = useRef(false);
 
     const handleChange = (e) => {
         setFormData({
@@ -23,10 +26,19 @@ const Contact = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (sendingRef.current) return;
+
+        sendingRef.current = true;
         setIsSubmitting(true);
 
-        // Simulación de envío
-        setTimeout(() => {
+        try {
+            await axios.post(`${URLDevelopment}/api/contact`, {
+                name: formData.name.trim(),
+                email: formData.email.trim(),
+                subject: formData.subject.trim(),
+                message: formData.message.trim()
+            }, { timeout: 15000 });
+
             toast.success('¡Mensaje enviado correctamente! Te responderemos pronto.');
             setFormData({
                 name: '',
@@ -34,8 +46,26 @@ const Contact = () => {
                 subject: '',
                 message: ''
             });
+        } catch (error) {
+            const data = error.response?.data;
+            const serverMessage = data && typeof data.error === 'string' && data.error.trim()
+                ? data.error.trim()
+                : '';
+            let message;
+
+            if (error.response?.status === 429) {
+                message = serverMessage || 'Has enviado demasiados mensajes. Espera un rato antes de intentarlo de nuevo.';
+            } else if (error.response) {
+                message = serverMessage || 'No se ha podido enviar el mensaje. Inténtalo de nuevo más tarde.';
+            } else {
+                message = 'No se ha podido conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.';
+            }
+
+            toast.error(message);
+        } finally {
+            sendingRef.current = false;
             setIsSubmitting(false);
-        }, 1500);
+        }
     };
 
     return (
@@ -130,6 +160,7 @@ const Contact = () => {
                                         value={formData.name}
                                         onChange={handleChange}
                                         required
+                                        maxLength={100}
                                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                         placeholder="Tu nombre"
                                     />
@@ -146,6 +177,7 @@ const Contact = () => {
                                         value={formData.email}
                                         onChange={handleChange}
                                         required
+                                        maxLength={254}
                                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                         placeholder="tu@email.com"
                                     />
@@ -162,6 +194,7 @@ const Contact = () => {
                                         value={formData.subject}
                                         onChange={handleChange}
                                         required
+                                        maxLength={150}
                                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                         placeholder="¿En qué podemos ayudarte?"
                                     />
@@ -177,6 +210,7 @@ const Contact = () => {
                                         value={formData.message}
                                         onChange={handleChange}
                                         required
+                                        maxLength={5000}
                                         rows={6}
                                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
                                         placeholder="Escribe tu mensaje aquí..."

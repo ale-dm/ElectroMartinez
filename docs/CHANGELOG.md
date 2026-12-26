@@ -2,6 +2,15 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (contacto: envío real por Resend, validación y límite)
+
+- Feature #28: `client/src/screens/Contact.jsx` deja de simular el envío y llama a `POST /api/contact`; solo vacía el formulario tras el 200 del servidor y muestra un aviso en español sin borrar lo escrito ante error, límite, falta de configuración o sin conexión; bloquea la doble pulsación con un ref y añade `maxLength` (100/254/150/5000) a los campos.
+- Servidor: nueva ruta `server/routes/contact.route.js` (montada en `/api/contact`) con `contactLimiter` en `server/middleware/security.js` (5 mensajes por hora e IP, respuesta 429 con mensaje entendible). Valida tipos, obligatorios, longitudes y correo (sin saltos de línea ni caracteres de control en nombre y asunto); responde 503 si falta o no es válida `CONTACT_EMAIL` o falta `RESEND_API_KEY` y 502 si Resend rechaza o falla. El destinatario sale siempre de `CONTACT_EMAIL`, nunca del cuerpo; no manda copia al remitente y no registra en logs el contenido ni el correo de la persona.
+- Correo: `contactEmail` y `sendContactEmail` en `server/services/emailService.js` arman y envían el mensaje con `to: CONTACT_EMAIL`, `replyTo` del remitente, asunto fijo sin datos de la persona y HTML escapado (nombre, correo, asunto y mensaje) sin emojis. No se guardan los mensajes en la base de datos.
+- Configuración: nueva variable `CONTACT_EMAIL` en `server/config/index.env.example` (valor inventado `contacto@example.com`), `server/.env.example` y `README.md` (ejemplo y lista de despliegue). `docs/SIGUIENTES_PASOS.md` no listaba #28, sin cambios.
+- Pruebas nuevas: `server/__tests__/contact.test.js` (7) con Resend simulado (sin envíos reales): envío correcto con `replyTo`, escapado y sin copia; validación de tipos, vacíos, longitudes y correo; inyección de cabeceras rechazada; 503 sin `CONTACT_EMAIL` o `RESEND_API_KEY`; 502 del proveedor sin filtrar datos internos ni registrar datos personales; límite 429 tras 5 envíos por IP y otra IP permitida; plantilla sin emojis.
+- Comprobado: `(cd server && nice -n 19 npm test)` con 19 suites y 174 pruebas en verde; `(cd client && nice -n 19 npm run build)` en verde; en `agent-browser` con `vite preview` a 320 px `/contacto` sin scroll horizontal (320), campos dentro de 16..304 px y, sin servidor, el envío muestra el aviso de conexión y conserva los cuatro valores. Pruebas manuales apuntadas en `docs/planificacion/TAREAS.md` (T-53 a T-55).
+
 ## 2026-12-26 (servidor: sin aviso de express-rate-limit y dependencias sin uso)
 
 - Fix #65: `server/middleware/security.js` usa la exportación con nombre `{ rateLimit }` de `express-rate-limit`; el servidor arranca sin `WRN_ERL_DEPRECATED_DEFAULT_EXPORT` y los límites de peticiones siguen aplicándose (test de `registerLimiter`: tres peticiones pasan y la cuarta responde 429).

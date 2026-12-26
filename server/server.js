@@ -67,6 +67,7 @@ app.use('/api/admin/', require('./routes/admin.route'));
 app.use('/api/notification/', require('./routes/notification.route'));
 app.use('/api/stripe/', require('./routes/stripe.route'));
 app.use('/api/returns/', require('./routes/return.route'));
+app.use('/api/contact/', require('./routes/contact.route'));
 
 // 404
 app.use((req, res) => {

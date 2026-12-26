@@ -510,6 +510,85 @@ const invoiceEmail = (userName, userEmail, orderNumber) => ({
     `
 });
 
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+}[char]));
+
+// Plantilla de mensaje recibido desde el formulario de contacto
+const contactEmail = ({ name, email, subject, message, to }) => ({
+    from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
+    to,
+    replyTo: email,
+    subject: 'Nuevo mensaje desde el formulario de contacto',
+    html: `
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <style>
+                body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+                .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+                .header { background: linear-gradient(135deg, #FDB913 0%, #f59e0b 100%); color: #1a1a1a; padding: 30px; text-align: center; border-radius: 8px 8px 0 0; }
+                .content { background: #f9fafb; padding: 30px; border-radius: 0 0 8px 8px; }
+                .field { background: white; padding: 15px; border-radius: 6px; margin: 12px 0; }
+                .footer { text-align: center; margin-top: 20px; color: #6b7280; font-size: 14px; }
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="header">
+                    <h1>Nuevo mensaje de contacto</h1>
+                </div>
+                <div class="content">
+                    <p class="field"><strong>Nombre:</strong> ${escapeHtml(name)}</p>
+                    <p class="field"><strong>Correo:</strong> ${escapeHtml(email)}</p>
+                    <p class="field"><strong>Asunto:</strong> ${escapeHtml(subject)}</p>
+                    <div class="field"><strong>Mensaje:</strong><br>${escapeHtml(message).replace(/\r\n|\r|\n/g, '<br>')}</div>
+                    <p>Puedes responder directamente a este correo para contestar a ${escapeHtml(name)}.</p>
+                </div>
+                <div class="footer">
+                    <p>ElectroMartinez - Formulario de contacto de la web</p>
+                </div>
+            </div>
+        </body>
+        </html>
+    `
+});
+
+let contactResendClient = null;
+let contactResendApiKey = null;
+
+const getContactResendClient = () => {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) return null;
+    if (!contactResendClient || contactResendApiKey !== apiKey) {
+        contactResendClient = new Resend(apiKey);
+        contactResendApiKey = apiKey;
+    }
+    return contactResendClient;
+};
+
+// Envía un mensaje de contacto sin registrar el contenido ni el correo de la persona
+const sendContactEmail = async ({ name, email, subject, message, to }) => {
+    const client = getContactResendClient();
+    if (!client) {
+        return { success: false, reason: 'config' };
+    }
+
+    try {
+        const { data, error } = await client.emails.send(contactEmail({ name, email, subject, message, to }));
+        if (error || !data || !data.id) {
+            return { success: false, reason: 'provider' };
+        }
+        return { success: true, messageId: data.id };
+    } catch (error) {
+        return { success: false, reason: 'provider' };
+    }
+};
+
 // Función para enviar email con adjunto (factura PDF)
 const sendEmailWithAttachment = async (emailOptions, attachment) => {
     try {
@@ -549,5 +628,7 @@ module.exports = {
     orderStatusEmail,
     returnConfirmationEmail,
     returnStatusEmail,
-    invoiceEmail
+    invoiceEmail,
+    contactEmail,
+    sendContactEmail
 };

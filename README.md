@@ -79,6 +79,8 @@ STRIPE_WEBHOOK_SECRET=whsec_secreto_inventado_solo_ejemplo
 
 # Resend (https://resend.com/api-keys)
 RESEND_API_KEY=re_tu_api_key
+# Correo que recibe los mensajes del formulario de contacto (dirección inventada de ejemplo)
+CONTACT_EMAIL=contacto@example.com
 ```
 
 ### 3. Configurar Frontend
@@ -322,6 +324,8 @@ STRIPE_WEBHOOK_SECRET=whsec_secreto_inventado_solo_ejemplo
 
 # Resend (Emails)
 RESEND_API_KEY=re_xxxxx
+# Correo que recibe los mensajes del formulario de contacto
+CONTACT_EMAIL=contacto@example.com
 
 NODE_ENV=production
 ```
@@ -349,6 +353,7 @@ Asegúrate de configurar todas las variables en tu servicio de hosting:
 - `STRIPE_SECRET_KEY` - Clave de Stripe en modo de prueba (las claves `live` se rechazan; es una demostración)
 - `STRIPE_WEBHOOK_SECRET` - Secret del webhook de Stripe (`/api/stripe/webhook`)
 - `RESEND_API_KEY` - API key de Resend con dominio verificado
+- `CONTACT_EMAIL` - Correo que recibe los mensajes del formulario de contacto (`/contacto`)
 
 En Vercel (frontend) configura además `VITE_API_URL` y `VITE_STRIPE_PUBLISHABLE_KEY` con una clave publicable de prueba (`pk_test_...`).
 
