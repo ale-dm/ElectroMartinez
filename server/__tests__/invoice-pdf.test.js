@@ -83,6 +83,7 @@ describe('Factura PDF de demostración', () => {
     const raw = pdf.toString('latin1');
 
     expect(raw.startsWith('%PDF-')).toBe(true);
+    expect(text).toContain('ElectroMart');
     expect(text).toContain('DEMOSTRACI');
     expect(text).toContain('SIN VALIDEZ');
     expect(text).toContain(COMPANY_INFO.cif);

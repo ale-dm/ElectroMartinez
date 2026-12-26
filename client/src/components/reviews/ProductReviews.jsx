@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 import ConfirmDialog from '../ConfirmDialog';
+import { FaCheck } from 'react-icons/fa';
 
 const ProductReviews = ({ productId }) => {
     const { isAuthenticated, user } = useSelector(state => state.auth);
@@ -299,8 +300,9 @@ const ProductReviews = ({ productId }) => {
                                     <div className='flex items-center gap-3 mb-2'>
                                         <p className='font-semibold text-secondary'>{review.user?.name || 'Usuario'}</p>
                                         {review.isVerifiedPurchase && (
-                                            <span className='text-xs bg-green-100 text-green-800 px-2 py-1 rounded-full font-semibold'>
-                                                ✓ Compra verificada
+                                            <span className='inline-flex items-center gap-1 text-xs bg-green-100 text-green-800 px-2 py-1 rounded-full font-semibold'>
+                                                <FaCheck className='flex-shrink-0' aria-hidden='true' />
+                                                <span>Compra verificada</span>
                                             </span>
                                         )}
                                     </div>

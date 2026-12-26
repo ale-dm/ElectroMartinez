@@ -2,6 +2,13 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (sin emojis: iconos en la web y textos sin emoji en avisos, correos y factura)
+
+- Feature #60: fuera los emojis visibles de la web, incluidos ✓ y ⚠. En `Footer`, `AboutUs`, `ProductReviews`, `RecommendedProducts`, `UserDashboard` y `OrderConfirmation` se cambian por iconos de `react-icons/fa` (el juego que ya usaban el pie y contacto), decorativos con `aria-hidden` y `flex-shrink-0` para que no se encojan ni se desalineen en móvil; `RecommendedProducts` mantiene el título sin el ✨ de por defecto.
+- Los correos (`emailService.js`) y la factura PDF (`pdfService.js`) pierden todos los emojis de asuntos, cabeceras, listas, métodos de pago e instrucciones, sin poner nada en su lugar: los estados de pedido y devolución sin campo `emoji` y con texto por defecto si el estado es desconocido o falta, y ningún asunto queda con espacios sobrantes ni `undefined`. Los avisos nuevos (`order.route.js`, `orderFulfillmentService.js`, `refundService.js`) guardan el título sin emoji; la campana sigue poniendo el icono según el tipo (genérico para tipo desconocido) y, al mostrar un aviso antiguo con emoji en el título, quita el emoji inicial para que no salga duplicado. No se migran los avisos ya guardados. Los mensajes de consola no se tocan (no cuentan).
+- Pruebas nuevas/actualizadas: `server/__tests__/emails-sin-emojis.test.js` (3) recorre los asuntos y HTML de todas las plantillas, métodos de pago y estados conocidos, desconocidos y vacíos sin emojis ni `undefined`; `stripe-checkout.test.js` comprueba el aviso de cambio de estado sin emoji y el aviso de pedido pagado sin el ✅; `refunds.test.js` fija el título de cancelación sin emoji; `invoice-pdf.test.js` comprueba la cabecera de la factura.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 15 suites y 149 pruebas en verde. Prueba manual apuntada en `docs/planificacion/TAREAS.md` (T-48). No cambia la lógica de pedidos, pagos, reembolsos ni permisos.
+
 ## 2026-12-26 (devoluciones: tarjetas de «Devoluciones» sin cortes en móvil)
 
 - Fix #58: la cabecera de cada tarjeta de «Devoluciones» en `client/src/screens/UserDashboard.jsx` envuelve en móvil (`flex-wrap`, `gap-x-4 gap-y-2`, `min-w-0`, `max-w-full`, `ml-auto` y `break-words`), igual que las tarjetas de «Mis pedidos» (#56). Número de devolución, pedido, fecha, importe y etiqueta de estado quedan dentro de la tarjeta; el resto de la tarjeta (productos, motivo y aviso de rechazo) no tiene desbordes.

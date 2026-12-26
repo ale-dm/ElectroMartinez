@@ -7,7 +7,8 @@ import {
     FaWhatsapp,
     FaEnvelope,
     FaPhone,
-    FaMapMarkerAlt 
+    FaMapMarkerAlt,
+    FaCheck
 } from 'react-icons/fa';
 
 const Footer = () => {
@@ -22,10 +23,22 @@ const Footer = () => {
                     <div>
                         <h3 className="text-primary text-lg font-bold mb-4">ElectroMartinez</h3>
                         <div className="space-y-2 text-sm mb-4">
-                            <p>✓ Venta y Reparación de Electrodomésticos</p>
-                            <p>✓ Instalaciones Eléctricas</p>
-                            <p>✓ Iluminación LED</p>
-                            <p>✓ Aire Acondicionado</p>
+                            <p className="flex items-start gap-2">
+                                <FaCheck className="mt-0.5 flex-shrink-0 text-primary" aria-hidden="true" />
+                                <span>Venta y Reparación de Electrodomésticos</span>
+                            </p>
+                            <p className="flex items-start gap-2">
+                                <FaCheck className="mt-0.5 flex-shrink-0 text-primary" aria-hidden="true" />
+                                <span>Instalaciones Eléctricas</span>
+                            </p>
+                            <p className="flex items-start gap-2">
+                                <FaCheck className="mt-0.5 flex-shrink-0 text-primary" aria-hidden="true" />
+                                <span>Iluminación LED</span>
+                            </p>
+                            <p className="flex items-start gap-2">
+                                <FaCheck className="mt-0.5 flex-shrink-0 text-primary" aria-hidden="true" />
+                                <span>Aire Acondicionado</span>
+                            </p>
                         </div>
                         <div className="flex space-x-4">
                             <a 

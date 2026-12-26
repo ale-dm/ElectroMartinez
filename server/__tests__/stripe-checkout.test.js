@@ -359,6 +359,35 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(await Order.countDocuments()).toBe(0);
     });
 
+    test('el cambio de estado crea el aviso sin emoji', async () => {
+        process.env.RESEND_API_KEY = '';
+        const product = await createProduct({ price: 100, quantity: 5 });
+        const order = await Order.create({
+            user: user._id,
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            shippingAddress,
+            paymentMethod: 'tarjeta',
+            paymentFlow: 'stripe_checkout',
+            paymentStatus: 'pagado',
+            orderStatus: 'confirmado',
+            itemsPrice: 100,
+            shippingPrice: 0,
+            taxPrice: 0,
+            totalPrice: 100
+        });
+
+        await request(app)
+            .put(`/api/order/${order._id}/status`)
+            .set('x-auth-token', adminToken)
+            .send({ orderStatus: 'enviado' })
+            .expect(200);
+
+        const notifications = await Notification.find({ relatedOrder: order._id });
+        expect(notifications).toHaveLength(1);
+        expect(notifications[0].title).toBe('Tu pedido ha sido enviado');
+        expect(notifications[0].title).not.toMatch(/[\p{Extended_Pictographic}\p{So}]/u);
+    });
+
     test('un aviso firmado marca el pedido pagado, descuenta existencias, cuenta el cupón, asigna factura y manda correo', async () => {
         const product = await createProduct({ price: 100, quantity: 5 });
         const coupon = await createCoupon({ code: 'DIEZ', discount: 10 });
@@ -397,7 +426,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(notifications).toHaveLength(1);
         expect(notifications[0].user.toString()).toBe(user._id.toString());
         expect(notifications[0].type).toBe('order_status');
-        expect(notifications[0].title).toBe('✅ Pedido confirmado');
+        expect(notifications[0].title).toBe('Pedido confirmado');
         expect(notifications[0].message).toContain(order.orderNumber);
         expect(notifications[0].link).toBe('/dashboard/user');
 

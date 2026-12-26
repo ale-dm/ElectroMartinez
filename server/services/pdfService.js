@@ -141,7 +141,7 @@ const generateInvoice = (order) => {
             doc.fontSize(24)
                .fillColor(COLORS.primary)
                .font('Helvetica-Bold')
-               .text('⚡ ElectroMartínez', 50, 50);
+               .text('ElectroMartínez', 50, 50);
 
             // Datos de la empresa (ficticios)
             doc.fontSize(9)

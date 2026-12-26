@@ -1360,7 +1360,7 @@ describe('Cancelaciones y devoluciones con existencias y reembolsos (#41)', () =
         expect((await Order.findById(order._id)).orderStatus).toBe('cancelado');
         const notifications = await Notification.find({ relatedOrder: order._id });
         expect(notifications).toHaveLength(1);
-        expect(notifications[0].title).toMatch(/cancelado/i);
+        expect(notifications[0].title).toBe('Tu pedido ha sido cancelado');
         expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
         const emailOptions = emailService.sendEmail.mock.calls[0][0];
         expect(emailOptions.to).toBe(user.email);

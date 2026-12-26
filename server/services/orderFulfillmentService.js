@@ -207,7 +207,7 @@ const createPaidOrderNotificationOnce = async (order) => {
         await Notification.create({
             user: order.user,
             type: 'order_status',
-            title: '✅ Pedido confirmado',
+            title: 'Pedido confirmado',
             message: `Tu pedido ${order.orderNumber} ha sido creado correctamente. Total: ${Number(order.totalPrice).toFixed(2)}€`,
             link: '/dashboard/user',
             relatedOrder: order._id,

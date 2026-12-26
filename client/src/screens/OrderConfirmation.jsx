@@ -7,6 +7,7 @@ import Container from '../components/container/Container';
 import { URLDevelopment } from '../helpers/URL';
 import { removeOrderedItems } from '../data/reducers/cart';
 import { paymentMethodLabel } from '../helpers/paymentMethodLabel';
+import { FaExclamationTriangle } from 'react-icons/fa';
 
 const PENDING_ORDER_STORAGE_KEY = 'pendingOrderToClear';
 const POLL_INTERVAL_MS = 2000;
@@ -468,8 +469,9 @@ const OrderConfirmation = () => {
                                         <p className='mt-2 text-xs text-gray-600'>
                                             Datos de demostración: no son reales y no se debe transferir dinero.
                                         </p>
-                                        <p className='mt-3 text-yellow-700'>
-                                            ⚠️ <strong>Importante:</strong> Incluye el número de pedido en el concepto
+                                        <p className='mt-3 text-yellow-700 flex items-start gap-1.5'>
+                                            <FaExclamationTriangle className='mt-0.5 flex-shrink-0' aria-hidden='true' />
+                                            <span><strong>Importante:</strong> Incluye el número de pedido en el concepto</span>
                                         </p>
                                     </div>
                                 </div>

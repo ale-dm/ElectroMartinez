@@ -7,6 +7,7 @@ import Container from '../components/container/Container';
 import { URLDevelopment } from '../helpers/URL';
 import { paymentMethodLabel } from '../helpers/paymentMethodLabel';
 import { displayPaymentStatus } from '../helpers/paymentStatusDisplay';
+import { FaBox, FaCheckCircle, FaTimesCircle } from 'react-icons/fa';
 
 const UserDashboard = () => {
     const navigate = useNavigate();
@@ -787,7 +788,10 @@ const UserDashboard = () => {
                                                 {returnItem.status === 'aprobada' && (
                                                     <div className='bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4'>
                                                         <p className='text-sm text-blue-800'>
-                                                            <span className='font-semibold'>📦 Envía los productos</span><br/>
+                                                            <span className='font-semibold inline-flex items-center gap-1.5'>
+                                                                <FaBox className='flex-shrink-0' aria-hidden='true' />
+                                                                <span>Envía los productos</span>
+                                                            </span><br/>
                                                             Tu devolución ha sido aprobada. Descarga la etiqueta de devolución y envía los productos.
                                                         </p>
                                                         <a
@@ -805,7 +809,10 @@ const UserDashboard = () => {
                                                 {returnItem.status === 'reembolsada' && (
                                                     <div className='bg-green-50 border border-green-200 rounded-lg p-4 mb-4'>
                                                         <p className='text-sm text-green-800'>
-                                                            <span className='font-semibold'>✅ Reembolso completado</span><br/>
+                                                            <span className='font-semibold inline-flex items-center gap-1.5'>
+                                                                <FaCheckCircle className='flex-shrink-0' aria-hidden='true' />
+                                                                <span>Reembolso completado</span>
+                                                            </span><br/>
                                                             El reembolso de {returnItem.refundAmount?.toFixed(2)}€ ha sido procesado.
                                                         </p>
                                                     </div>
@@ -814,7 +821,10 @@ const UserDashboard = () => {
                                                 {returnItem.status === 'rechazada' && (
                                                     <div className='bg-red-50 border border-red-200 rounded-lg p-4 mb-4'>
                                                         <p className='text-sm text-red-800'>
-                                                            <span className='font-semibold'>❌ Devolución rechazada</span><br/>
+                                                            <span className='font-semibold inline-flex items-center gap-1.5'>
+                                                                <FaTimesCircle className='flex-shrink-0' aria-hidden='true' />
+                                                                <span>Devolución rechazada</span>
+                                                            </span><br/>
                                                             {returnItem.rejectReason || 'Contacta con atención al cliente para más información.'}
                                                         </p>
                                                     </div>

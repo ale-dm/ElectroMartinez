@@ -450,7 +450,7 @@ const notifyOrderCancelled = async (orderId) => {
             await Notification.create({
                 user: order.user._id,
                 type: 'order_status',
-                title: '❌ Tu pedido ha sido cancelado',
+                title: 'Tu pedido ha sido cancelado',
                 message: `El estado de tu pedido ${order.orderNumber} ha cambiado a: cancelado`,
                 link: '/dashboard/user',
                 relatedOrder: order._id,

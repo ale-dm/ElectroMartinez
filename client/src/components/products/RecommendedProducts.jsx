@@ -4,8 +4,9 @@ import { connect } from 'react-redux';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 import ProductCard from './ProductCard';
+import { FaStar } from 'react-icons/fa';
 
-const RecommendedProducts = ({ isAuth, title = '✨ Recomendado para ti' }) => {
+const RecommendedProducts = ({ isAuth, title = 'Recomendado para ti' }) => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -51,7 +52,10 @@ const RecommendedProducts = ({ isAuth, title = '✨ Recomendado para ti' }) => {
     return (
       <section className='py-16 bg-gray-50'>
         <div className='container mx-auto px-4'>
-          <h2 className='text-3xl font-bold text-secondary mb-8 text-center'>{title}</h2>
+          <h2 className='text-3xl font-bold text-secondary mb-8 text-center flex items-center justify-center gap-2'>
+            <FaStar className='flex-shrink-0 text-primary' aria-hidden='true' />
+            <span>{title}</span>
+          </h2>
           <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6'>
             {[...Array(4)].map((_, i) => (
               <div key={i} className='bg-white rounded-lg p-4 animate-pulse'>
@@ -74,7 +78,10 @@ const RecommendedProducts = ({ isAuth, title = '✨ Recomendado para ti' }) => {
     <section className='py-16 bg-gray-50'>
       <div className='container mx-auto px-4'>
         <div className='flex items-center justify-between mb-8'>
-          <h2 className='text-3xl font-bold text-secondary'>{title}</h2>
+          <h2 className='text-3xl font-bold text-secondary flex items-center gap-2'>
+            <FaStar className='flex-shrink-0 text-primary' aria-hidden='true' />
+            <span>{title}</span>
+          </h2>
           {isAuth && (
             <Link
               to='/shop'

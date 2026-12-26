@@ -1,6 +1,7 @@
 import React from 'react';
 import Container from '../components/container/Container';
 import SEO from '../components/SEO';
+import { FaCheck } from 'react-icons/fa';
 
 const AboutUs = () => {
     return (
@@ -117,7 +118,7 @@ const AboutUs = () => {
                             </h2>
                             <ul className="space-y-4">
                                 <li className="flex items-start">
-                                    <span className="text-primary text-2xl mr-3">✓</span>
+                                    <FaCheck className="text-primary text-2xl mr-3 mt-0.5 flex-shrink-0" aria-hidden="true" />
                                     <div>
                                         <strong className="text-gray-900">Amplio Catálogo:</strong>
                                         <p className="text-gray-700">
@@ -128,7 +129,7 @@ const AboutUs = () => {
                                 </li>
                                 
                                 <li className="flex items-start">
-                                    <span className="text-primary text-2xl mr-3">✓</span>
+                                    <FaCheck className="text-primary text-2xl mr-3 mt-0.5 flex-shrink-0" aria-hidden="true" />
                                     <div>
                                         <strong className="text-gray-900">Precios Competitivos:</strong>
                                         <p className="text-gray-700">
@@ -139,7 +140,7 @@ const AboutUs = () => {
                                 </li>
                                 
                                 <li className="flex items-start">
-                                    <span className="text-primary text-2xl mr-3">✓</span>
+                                    <FaCheck className="text-primary text-2xl mr-3 mt-0.5 flex-shrink-0" aria-hidden="true" />
                                     <div>
                                         <strong className="text-gray-900">Envío Rápido:</strong>
                                         <p className="text-gray-700">
@@ -150,7 +151,7 @@ const AboutUs = () => {
                                 </li>
                                 
                                 <li className="flex items-start">
-                                    <span className="text-primary text-2xl mr-3">✓</span>
+                                    <FaCheck className="text-primary text-2xl mr-3 mt-0.5 flex-shrink-0" aria-hidden="true" />
                                     <div>
                                         <strong className="text-gray-900">Garantía Oficial:</strong>
                                         <p className="text-gray-700">
@@ -160,7 +161,7 @@ const AboutUs = () => {
                                 </li>
                                 
                                 <li className="flex items-start">
-                                    <span className="text-primary text-2xl mr-3">✓</span>
+                                    <FaCheck className="text-primary text-2xl mr-3 mt-0.5 flex-shrink-0" aria-hidden="true" />
                                     <div>
                                         <strong className="text-gray-900">Pago Seguro:</strong>
                                         <p className="text-gray-700">
@@ -171,7 +172,7 @@ const AboutUs = () => {
                                 </li>
                                 
                                 <li className="flex items-start">
-                                    <span className="text-primary text-2xl mr-3">✓</span>
+                                    <FaCheck className="text-primary text-2xl mr-3 mt-0.5 flex-shrink-0" aria-hidden="true" />
                                     <div>
                                         <strong className="text-gray-900">Devolución Fácil:</strong>
                                         <p className="text-gray-700">
