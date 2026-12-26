@@ -277,6 +277,11 @@ const AdminReturns = () => {
                                                 </td>
                                                 <td className='px-6 py-4 whitespace-nowrap'>
                                                     {getStatusBadge(item.status)}
+                                                    {item.refundStatus === 'fallido' && (
+                                                        <p className='text-xs text-red-600 mt-1'>
+                                                            Reembolso fallido: devolver a mano
+                                                        </p>
+                                                    )}
                                                 </td>
                                                 <td className='px-6 py-4 whitespace-nowrap text-sm text-gray-600'>
                                                     {new Date(item.createdAt).toLocaleDateString('es-ES')}
@@ -319,6 +324,19 @@ const AdminReturns = () => {
                                 <span className='material-symbols-outlined'>close</span>
                             </button>
                         </div>
+
+                        {/* Aviso de reembolso fallido */}
+                        {selectedReturn.refundStatus === 'fallido' && (
+                            <div className='bg-red-50 border border-red-200 rounded-lg p-4 mb-6 flex items-start gap-3'>
+                                <span className='material-symbols-outlined text-red-600'>warning</span>
+                                <div>
+                                    <p className='font-semibold text-red-800'>Reembolso fallido</p>
+                                    <p className='text-sm text-red-700'>
+                                        El dinero no ha llegado a la cliente. Hay que devolverlo a mano.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Info de la devolución */}
                         <div className='bg-gray-50 rounded-lg p-4 mb-6'>

@@ -8,6 +8,8 @@ const adminAuth = require('../middleware/adminAuth');
 const { sendEmail, sendEmailWithAttachment, orderStatusEmail, invoiceEmail } = require('../services/emailService');
 const { generateInvoice } = require('../services/pdfService');
 const { OrderCancelError, cancelOrder } = require('../services/orderCancellationService');
+const { STALE_CLAIM_MS, getOrderRefundPanelInfo } = require('../services/refundService');
+const Refund = require('../models/Refund');
 const {
     PricingError,
     resolveCartQuote
@@ -181,7 +183,8 @@ router.get('/:id', auth, async (req, res) => {
             return res.status(403).json({ msg: 'No autorizado' });
         }
 
-        res.json(order);
+        const refundInfo = await getOrderRefundPanelInfo(order._id);
+        res.json({ ...order.toObject(), ...refundInfo });
     } catch (error) {
         console.error('Error al obtener pedido:', error);
         if (error.kind === 'ObjectId') {
@@ -201,7 +204,13 @@ router.get('/', [auth, adminAuth], async (req, res) => {
             .populate('items.product', 'name sku')
             .sort({ createdAt: -1 });
 
-        res.json(orders);
+        const infos = await Promise.all(
+            orders.map((order) => getOrderRefundPanelInfo(order._id))
+        );
+        res.json(orders.map((order, index) => ({
+            ...order.toObject(),
+            ...infos[index]
+        })));
     } catch (error) {
         console.error('Error al obtener pedidos:', error);
         res.status(500).json({ msg: 'Error del servidor' });
@@ -248,28 +257,11 @@ router.put('/:id/status', [auth, adminAuth], async (req, res) => {
 
         if (orderStatus === 'cancelado') {
             try {
-                let previousStatus = null;
-                try {
-                    const existing = await Order.findById(req.params.id).select('orderStatus');
-                    previousStatus = existing ? existing.orderStatus : null;
-                } catch (lookupError) {
-                    previousStatus = null;
-                }
-
                 const result = await cancelOrder(req.params.id);
                 const order = result.order;
 
                 if (!order) {
                     return res.status(404).json({ msg: 'Pedido no encontrado' });
-                }
-
-                if (result.changed) {
-                    const populated = await Order.findById(order._id).populate('user', 'name email');
-                    await sendOrderStatusNotifications(
-                        populated,
-                        previousStatus || 'pendiente',
-                        'cancelado'
-                    );
                 }
 
                 const body = order.toObject ? order.toObject() : { ...order };
@@ -298,7 +290,9 @@ router.put('/:id/status', [auth, adminAuth], async (req, res) => {
             }
         }
 
-        const order = await Order.findById(req.params.id).populate('user', 'name email');
+        const order = await Order.findById(req.params.id)
+            .populate('user', 'name email')
+            .select('+refundClaimedAt +refundClaimToken');
 
         if (!order) {
             return res.status(404).json({ msg: 'Pedido no encontrado' });
@@ -306,29 +300,97 @@ router.put('/:id/status', [auth, adminAuth], async (req, res) => {
 
         const oldStatus = order.orderStatus;
 
+        if (oldStatus === 'cancelado' && orderStatus && orderStatus !== 'cancelado') {
+            return res.status(409).json({
+                code: 'ORDER_CANCELLED',
+                msg: 'Un pedido cancelado no se puede reactivar'
+            });
+        }
+
+        const claimedAt = order.refundClaimedAt
+            ? new Date(order.refundClaimedAt).getTime()
+            : 0;
+        if (claimedAt && Date.now() - claimedAt < STALE_CLAIM_MS) {
+            return res.status(409).json({
+                code: 'ORDER_IN_PROGRESS',
+                msg: 'Hay otra operación en curso para este pedido. Inténtalo de nuevo.'
+            });
+        }
+
+        const pendingRefund = await Refund.exists({
+            order: order._id,
+            status: 'pending'
+        });
+        if (pendingRefund) {
+            return res.status(409).json({
+                code: 'REFUND_PENDING',
+                msg: 'Hay un reembolso pendiente de confirmar en Stripe. Inténtalo cuando termine.'
+            });
+        }
+
+        const now = new Date();
+        const setFields = {};
         if (orderStatus) {
-            order.orderStatus = orderStatus;
-            
-            // Si se marca como entregado, guardar fecha
+            setFields.orderStatus = orderStatus;
             if (orderStatus === 'entregado' && !order.deliveredAt) {
-                order.deliveredAt = Date.now();
+                setFields.deliveredAt = now;
             }
         }
-
         if (trackingNumber) {
-            order.trackingNumber = trackingNumber;
+            setFields.trackingNumber = trackingNumber;
         }
 
-        await order.save();
+        const staleBefore = new Date(Date.now() - STALE_CLAIM_MS);
+        const updated = await Order.findOneAndUpdate(
+            {
+                _id: order._id,
+                orderStatus: oldStatus,
+                $or: [
+                    { refundClaimedAt: { $exists: false } },
+                    { refundClaimedAt: null },
+                    { refundClaimedAt: { $lt: staleBefore } }
+                ]
+            },
+            { $set: setFields },
+            { new: true }
+        );
+
+        if (!updated) {
+            const fresh = await Order.findById(order._id).select('orderStatus +refundClaimedAt');
+            if (!fresh) {
+                return res.status(404).json({ msg: 'Pedido no encontrado' });
+            }
+            if (fresh.orderStatus === 'cancelado') {
+                return res.status(409).json({
+                    code: 'ORDER_CANCELLED',
+                    msg: 'Un pedido cancelado no se puede reactivar'
+                });
+            }
+            const freshClaimedAt = fresh.refundClaimedAt
+                ? new Date(fresh.refundClaimedAt).getTime()
+                : 0;
+            if (freshClaimedAt && Date.now() - freshClaimedAt < STALE_CLAIM_MS) {
+                return res.status(409).json({
+                    code: 'ORDER_IN_PROGRESS',
+                    msg: 'Hay otra operación en curso para este pedido. Inténtalo de nuevo.'
+                });
+            }
+            return res.status(409).json({
+                code: 'ORDER_CHANGED',
+                msg: 'El pedido ha cambiado. Inténtalo de nuevo.'
+            });
+        }
+
+        const finalOrder = await Order.findById(order._id)
+            .populate('user', 'name email')
+            .populate('items.product', 'name sku');
 
         // Enviar email de cambio de estado (si el estado cambió)
         if (orderStatus && oldStatus !== orderStatus) {
-            await sendOrderStatusNotifications(order, oldStatus, orderStatus, trackingNumber);
+            await sendOrderStatusNotifications(finalOrder, oldStatus, orderStatus, trackingNumber);
         }
 
-        await order.populate('items.product', 'name sku');
-
-        res.json(order);
+        res.json(finalOrder);
     } catch (error) {
         console.error('Error al actualizar pedido:', error);
         if (error.kind === 'ObjectId') {

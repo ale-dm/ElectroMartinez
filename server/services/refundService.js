@@ -4,12 +4,14 @@ const Order = require('../models/Order');
 const ReturnModel = require('../models/Return');
 const Product = require('../models/Product');
 const Refund = require('../models/Refund');
+const Notification = require('../models/Notification');
 const stripeService = require('./stripeService');
 const emailService = require('./emailService');
+const { releaseOrderReservation } = require('./reservationService');
 const { toCents, fromCents } = require('./pricingService');
 
 const STALE_CLAIM_MS = 60 * 1000;
-const STATUS_RANK = { pending: 0, failed: 1, canceled: 1, succeeded: 2 };
+const isFailedStatus = (status) => status === 'failed' || status === 'canceled';
 
 class RefundError extends Error {
     constructor(message, status = 400, code = null) {
@@ -151,8 +153,7 @@ const recordRefund = async ({
         }
     }
 
-    const existingRank = STATUS_RANK[existing.status] ?? 0;
-    const newRank = STATUS_RANK[normalizedStatus] ?? 0;
+    const existingStatus = existing.status || 'pending';
     const missingFields = {};
     if (returnValue && !existing.return) missingFields.return = returnValue;
     if (normalizedPurpose !== 'external' && existing.purpose === 'external') {
@@ -162,7 +163,8 @@ const recordRefund = async ({
         missingFields.stripePaymentIntentId = paymentIntentId;
     }
 
-    if (newRank <= existingRank) {
+    // Un fallo (o cancelación) es terminal: no se vuelve a succeeded con avisos viejos.
+    if (isFailedStatus(existingStatus)) {
         if (Object.keys(missingFields).length > 0) {
             const updated = await Refund.findOneAndUpdate(
                 { refundId },
@@ -174,13 +176,33 @@ const recordRefund = async ({
         return { record: existing, transitioned: false };
     }
 
-    const updates = {
-        status: normalizedStatus,
-        ...missingFields
-    };
+    let nextStatus = existingStatus;
+    if (existingStatus === 'succeeded') {
+        if (isFailedStatus(normalizedStatus)) nextStatus = normalizedStatus;
+    } else if (normalizedStatus === 'succeeded' || isFailedStatus(normalizedStatus)) {
+        nextStatus = normalizedStatus;
+    }
+
+    if (nextStatus === existingStatus) {
+        if (Object.keys(missingFields).length > 0) {
+            const updated = await Refund.findOneAndUpdate(
+                { refundId },
+                { $set: missingFields },
+                { new: true }
+            );
+            return { record: updated || existing, transitioned: false };
+        }
+        return { record: existing, transitioned: false };
+    }
+
     const transitioned = await Refund.findOneAndUpdate(
-        { refundId, status: existing.status },
-        { $set: updates },
+        { refundId, status: existingStatus },
+        {
+            $set: {
+                status: nextStatus,
+                ...missingFields
+            }
+        },
         { new: true }
     );
 
@@ -189,10 +211,13 @@ const recordRefund = async ({
         return { record: fresh || existing, transitioned: false };
     }
 
-    if (normalizedStatus === 'succeeded') {
+    const delta = nextStatus === 'succeeded'
+        ? transitioned.amount
+        : (existingStatus === 'succeeded' && isFailedStatus(nextStatus) ? -transitioned.amount : 0);
+    if (delta !== 0) {
         await Order.updateOne(
             { _id: transitioned.order },
-            { $inc: { refundedAmount: transitioned.amount } }
+            { $inc: { refundedAmount: delta } }
         );
     }
     return { record: transitioned, transitioned: true };
@@ -248,12 +273,15 @@ const getExternalCommittedRefundCents = async (orderId) => {
 };
 
 const restockOrderItems = async (orderId) => {
-    const order = await Order.findById(orderId).select('items').lean();
+    const order = await Order.findById(orderId).select('items paymentFlow').lean();
     if (!order) return;
 
+    const isCheckout = order.paymentFlow === 'stripe_checkout';
     const quantities = new Map();
     for (const item of order.items || []) {
-        if (!item || item.stockStatus !== 'done') continue;
+        // En Checkout solo se repone lo que ya se descontó; los pedidos antiguos
+        // descontaban todas sus líneas al crearse aunque no tengan stockStatus.
+        if (isCheckout && item.stockStatus !== 'done') continue;
         const productId = item.product && item.product._id ? item.product._id : item.product;
         if (!isValidObjectId(productId)) continue;
         const quantity = Number(item.quantity);
@@ -413,6 +441,43 @@ const finalizeReturnRefund = async (returnId, { sendEmail = true, refundId = nul
     return { returnDoc: await ReturnModel.findById(returnId), changed: true };
 };
 
+const notifyOrderCancelled = async (orderId) => {
+    try {
+        const order = await Order.findById(orderId).populate('user', 'name email');
+        if (!order || !order.user) return;
+
+        try {
+            await Notification.create({
+                user: order.user._id,
+                type: 'order_status',
+                title: '❌ Tu pedido ha sido cancelado',
+                message: `El estado de tu pedido ${order.orderNumber} ha cambiado a: cancelado`,
+                link: '/dashboard/user',
+                relatedOrder: order._id,
+                dedupeKey: `order-cancelled:${order._id}`
+            });
+        } catch (error) {
+            if (!error || error.code !== 11000) throw error;
+        }
+
+        if (process.env.RESEND_API_KEY) {
+            const emailTemplate = emailService.orderStatusEmail(
+                order.user.name,
+                order.user.email,
+                order.orderNumber,
+                'pendiente',
+                'cancelado'
+            );
+            await emailService.sendEmail(emailTemplate);
+        }
+    } catch (error) {
+        console.error(
+            'Error avisando de la cancelación del pedido:',
+            error && error.name ? error.name : 'error'
+        );
+    }
+};
+
 const finalizeOrderCancellation = async (orderId) => {
     const now = new Date();
     const updated = await Order.findOneAndUpdate(
@@ -420,10 +485,22 @@ const finalizeOrderCancellation = async (orderId) => {
         { $set: { orderStatus: 'cancelado', cancelledAt: now } },
         { new: true }
     );
-    const order = updated || await Order.findById(orderId);
-    if (!order) return { order: null, changed: false };
-    await restockOrderItems(orderId);
-    return { order: await Order.findById(orderId), changed: Boolean(updated) };
+
+    if (updated) {
+        await releaseOrderReservation(updated);
+        await restockOrderItems(orderId);
+        await notifyOrderCancelled(orderId);
+        return { order: await Order.findById(orderId), changed: true };
+    }
+
+    const current = await Order.findById(orderId);
+    if (!current) return { order: null, changed: false };
+    // Solo se reintenta la reposición de un pedido cancelado por este código.
+    if (current.cancelledAt) {
+        await releaseOrderReservation(current);
+        await restockOrderItems(orderId);
+    }
+    return { order: await Order.findById(orderId), changed: false };
 };
 
 const createStripeRefundForOrder = async ({
@@ -575,10 +652,19 @@ const processStripeRefundEvent = async (refund, eventType) => {
     } else {
         const failedReturnId = recorded.record.return ? String(recorded.record.return) : returnId;
         if (failedReturnId) {
-            await ReturnModel.updateOne(
-                { _id: failedReturnId, status: { $ne: 'reembolsada' } },
-                { $set: { refundStatus: 'fallido' } }
-            );
+            // Si el fallo es del reembolso vigente de la devolución (aunque ya estuviera
+            // marcada reembolsada), se marca fallido para avisar en el panel.
+            const currentReturn = await ReturnModel.findById(failedReturnId).select('stripeRefundId').lean();
+            if (
+                !currentReturn ||
+                !currentReturn.stripeRefundId ||
+                currentReturn.stripeRefundId === refundId
+            ) {
+                await ReturnModel.updateOne(
+                    { _id: failedReturnId },
+                    { $set: { refundStatus: 'fallido' } }
+                );
+            }
         }
     }
 
@@ -587,6 +673,75 @@ const processStripeRefundEvent = async (refund, eventType) => {
         refundId,
         status: finalStatus,
         orderId: order._id.toString()
+    };
+};
+
+const getOrderRefundPanelInfo = async (orderId) => {
+    const empty = {
+        refundPending: false,
+        refundInProgress: false,
+        refundFailed: false,
+        failedRefundAmount: 0,
+        refundWarning: null
+    };
+    if (!isValidObjectId(orderId)) return empty;
+
+    const [pending, refunds, failedReturns, orderClaim] = await Promise.all([
+        Refund.exists({ order: orderId, status: 'pending' }),
+        Refund.find({ order: orderId })
+            .select('amount status purpose return createdAt')
+            .lean(),
+        ReturnModel.find({ order: orderId, refundStatus: 'fallido' })
+            .select('_id refundAmount')
+            .lean(),
+        Order.findById(orderId).select('+refundClaimedAt +refundClaimToken').lean()
+    ]);
+
+    const claimedAt = orderClaim && orderClaim.refundClaimedAt
+        ? new Date(orderClaim.refundClaimedAt).getTime()
+        : 0;
+    const refundInProgress = Boolean(claimedAt && Date.now() - claimedAt < STALE_CLAIM_MS);
+
+    const failedReturnsById = new Map(
+        failedReturns.map((returnRequest) => [String(returnRequest._id), returnRequest])
+    );
+    const coveredReturnIds = new Set();
+    let failedCents = 0;
+
+    for (const refund of refunds) {
+        if (!isFailedStatus(refund.status)) continue;
+        const cents = Math.max(0, toCents(refund.amount) || 0);
+        if (refund.return) {
+            const returnId = String(refund.return);
+            if (!failedReturnsById.has(returnId)) continue;
+            failedCents += cents;
+            coveredReturnIds.add(returnId);
+            continue;
+        }
+        const superseded = refunds.some((other) => (
+            other.status === 'succeeded' &&
+            other.purpose === refund.purpose &&
+            !other.return &&
+            new Date(other.createdAt).getTime() > new Date(refund.createdAt).getTime()
+        ));
+        if (!superseded) failedCents += cents;
+    }
+
+    for (const [returnId, returnRequest] of failedReturnsById) {
+        if (coveredReturnIds.has(returnId)) continue;
+        failedCents += Math.max(0, toCents(returnRequest.refundAmount) || 0);
+    }
+
+    const failedRefundAmount = fromCents(failedCents);
+    const refundFailed = failedCents > 0;
+    return {
+        refundPending: Boolean(pending),
+        refundInProgress,
+        refundFailed,
+        failedRefundAmount,
+        refundWarning: refundFailed
+            ? `Un reembolso de ${failedRefundAmount.toFixed(2)} € ha fallado: el dinero no ha llegado; hay que devolverlo a mano.`
+            : null
     };
 };
 
@@ -601,6 +756,7 @@ module.exports = {
     recordRefund,
     getCommittedRefundState,
     getExternalCommittedRefundCents,
+    getOrderRefundPanelInfo,
     createStripeRefundForOrder,
     finalizeReturnRefund,
     finalizeOrderCancellation,

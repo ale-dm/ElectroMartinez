@@ -11,8 +11,7 @@ const {
     recordRefund,
     getCommittedRefundState,
     createStripeRefundForOrder,
-    finalizeOrderCancellation,
-    restockOrderItems
+    finalizeOrderCancellation
 } = require('./refundService');
 
 const INTERNAL_ORDER_FIELDS = '+reservationStatus +reservedUntil +stripeCheckoutClientSecret +stripeCheckoutExpiresAt +reservationPreparedAt +refundClaimedAt +refundClaimToken';
@@ -26,19 +25,24 @@ class OrderCancelError extends Error {
     }
 }
 
+const alreadyCancelledResult = async (orderId) => {
+    const current = await Order.findById(orderId);
+    if (!current) return null;
+    if (current.cancelledAt) {
+        // Repite la liberación y la reposición de forma idempotente si lo canceló este código.
+        const finalized = await finalizeOrderCancellation(orderId);
+        return { order: finalized.order, changed: false, alreadyCancelled: true };
+    }
+    return { order: current, changed: false, alreadyCancelled: true };
+};
+
 const cancelOrder = async (orderId) => {
     const initial = await Order.findById(orderId);
     if (!initial) {
         throw new OrderCancelError('Pedido no encontrado', 404, 'ORDER_NOT_FOUND');
     }
     if (initial.orderStatus === 'cancelado') {
-        // Repite la reposición de forma idempotente por si el intento anterior cayó a medias.
-        await restockOrderItems(initial._id);
-        return {
-            order: await Order.findById(orderId),
-            changed: false,
-            alreadyCancelled: true
-        };
+        return alreadyCancelledResult(orderId);
     }
 
     const token = newClaimToken();
@@ -46,8 +50,7 @@ const cancelOrder = async (orderId) => {
     if (!claimed) {
         const fresh = await Order.findById(orderId);
         if (fresh && fresh.orderStatus === 'cancelado') {
-            await restockOrderItems(fresh._id);
-            return { order: fresh, changed: false, alreadyCancelled: true };
+            return alreadyCancelledResult(orderId);
         }
         throw new OrderCancelError(
             'Hay otra operación en curso para este pedido. Inténtalo de nuevo.',
@@ -62,8 +65,7 @@ const cancelOrder = async (orderId) => {
             throw new OrderCancelError('Pedido no encontrado', 404, 'ORDER_NOT_FOUND');
         }
         if (order.orderStatus === 'cancelado') {
-            await restockOrderItems(order._id);
-            return { order: await Order.findById(orderId), changed: false, alreadyCancelled: true };
+            return alreadyCancelledResult(orderId);
         }
 
         const isCheckout = order.paymentFlow === 'stripe_checkout';
@@ -201,6 +203,10 @@ const cancelOrder = async (orderId) => {
                 refundedCents = result.amountCents;
 
                 if (result.status === 'failed' || result.status === 'canceled') {
+                    const freshOrder = await Order.findById(orderId);
+                    if (freshOrder && freshOrder.orderStatus === 'cancelado') {
+                        return { order: freshOrder, changed: false, refundedCents };
+                    }
                     throw new OrderCancelError(
                         'No se ha podido completar el reembolso. No se ha cancelado el pedido.',
                         502,
@@ -208,8 +214,12 @@ const cancelOrder = async (orderId) => {
                     );
                 }
                 if (result.status === 'pending') {
+                    const freshOrder = await Order.findById(orderId);
+                    if (freshOrder && freshOrder.orderStatus === 'cancelado') {
+                        return { order: freshOrder, changed: false, refundedCents };
+                    }
                     return {
-                        order: await Order.findById(orderId),
+                        order: freshOrder || await Order.findById(orderId),
                         changed: false,
                         refundPending: true,
                         refundedCents

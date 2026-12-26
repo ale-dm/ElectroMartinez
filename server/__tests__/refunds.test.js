@@ -988,10 +988,9 @@ describe('Cancelaciones y devoluciones con existencias y reembolsos (#41)', () =
         expect((await Product.findById(product._id)).quantity).toBe(1);
         expect((await Order.findById(order._id)).refundedAmount).toBe(100);
 
-        // Avisos repetidos y uno viejo de pending/failed después de succeeded no duplican ni bajan el estado.
+        // Avisos repetidos y uno viejo de pending después de succeeded no duplican ni bajan el estado.
         await sendWebhook(app, refundEvent(header, 'refund.updated')).expect(200);
         await sendWebhook(app, refundEvent({ ...header, status: 'pending' }, 'refund.updated')).expect(200);
-        await sendWebhook(app, refundEvent({ ...header, status: 'failed' }, 'refund.failed')).expect(200);
         storedReturn = await Return.findById(returnRequest._id);
         expect(storedReturn.status).toBe('reembolsada');
         expect((await Product.findById(product._id)).quantity).toBe(1);
@@ -1167,6 +1166,308 @@ describe('Cancelaciones y devoluciones con existencias y reembolsos (#41)', () =
             .send({ paymentStatus: 'rechazado' })
             .expect(404);
         expect((await Order.findById(oldOrder2._id)).paymentStatus).toBe('pagado');
+    });
+
+    test('cancelar un pedido antiguo repone todas sus líneas y un cancelado antiguo no se toca', async () => {
+        const product = await createProduct({ price: 100, quantity: 0 });
+        const oldOrder = await createOrder({
+            paymentFlow: 'legacy',
+            paymentMethod: 'transferencia',
+            items: [{ product: product._id, name: product.name, quantity: 2, price: 100 }],
+            itemsPrice: 200,
+            totalPrice: 200
+        });
+        await cancelOrder(oldOrder._id).expect(200);
+        expect((await Order.findById(oldOrder._id)).orderStatus).toBe('cancelado');
+        expect((await Order.findById(oldOrder._id)).cancelledAt).toBeInstanceOf(Date);
+        expect((await Product.findById(product._id)).quantity).toBe(2);
+
+        const alreadyCancelled = await createOrder({
+            paymentFlow: 'legacy',
+            paymentMethod: 'transferencia',
+            orderStatus: 'cancelado',
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            totalPrice: 100
+        });
+        await cancelOrder(alreadyCancelled._id).expect(200);
+        expect((await Product.findById(product._id)).quantity).toBe(2);
+    });
+
+    test('cancelar un pedido de Checkout pagado con existencias aún apartadas las libera', async () => {
+        const product = await createProduct({ price: 100, quantity: 5 });
+        const created = await createCheckoutOrder(product).expect(200);
+        const orderId = created.body.orderId;
+        await Order.updateOne(
+            { _id: orderId },
+            { $set: { paymentStatus: 'pagado', stripePaymentIntentId: 'pi_reservado_sin_descontar' } }
+        );
+        const before = await getRawProduct(product._id);
+        expect(before.quantity).toBe(4);
+        expect(before.reservedOrderIds.map(String)).toContain(orderId);
+        expect((await Order.findById(orderId)).items[0].stockStatus).not.toBe('done');
+
+        const response = await cancelOrder(orderId).expect(200);
+        expect(response.body.orderStatus).toBe('cancelado');
+        expect(stripeService.createRefund).toHaveBeenCalledTimes(1);
+        expect(stripeService.createRefund.mock.calls[0][0].amount).toBe(10000);
+        const after = await getRawProduct(product._id);
+        expect(after.quantity).toBe(5);
+        expect(after.reservedOrderIds || []).not.toContain(orderId);
+    });
+
+    test('un pedido cancelado no se reactiva y no se cambia con reembolso pendiente ni con operación reclamada', async () => {
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const cancelled = await createOrder({
+            orderStatus: 'cancelado',
+            cancelledAt: new Date(),
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            totalPrice: 100
+        });
+        const reactivate = await request(app)
+            .put(`/api/order/${cancelled._id}/status`)
+            .set('x-auth-token', adminToken)
+            .send({ orderStatus: 'enviado' })
+            .expect(409);
+        expect(JSON.stringify(reactivate.body)).not.toMatch(/stack|CastError/i);
+        expect((await Order.findById(cancelled._id)).orderStatus).toBe('cancelado');
+
+        const pendingOrder = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            totalPrice: 100
+        });
+        stripeService.createRefund.mockResolvedValueOnce({
+            id: 're_pendiente_para_estado',
+            amount: 10000,
+            status: 'pending'
+        });
+        await cancelOrder(pendingOrder._id).expect(200);
+        const blockedByPending = await request(app)
+            .put(`/api/order/${pendingOrder._id}/status`)
+            .set('x-auth-token', adminToken)
+            .send({ orderStatus: 'enviado' })
+            .expect(409);
+        expect(blockedByPending.body.code).toBe('REFUND_PENDING');
+        expect((await Order.findById(pendingOrder._id)).orderStatus).toBe('entregado');
+
+        const claimedOrder = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            totalPrice: 100
+        });
+        await Order.updateOne(
+            { _id: claimedOrder._id },
+            { $set: { refundClaimedAt: new Date(), refundClaimToken: 'otra-operacion' } }
+        );
+        const blockedByClaim = await request(app)
+            .put(`/api/order/${claimedOrder._id}/status`)
+            .set('x-auth-token', adminToken)
+            .send({ orderStatus: 'enviado' })
+            .expect(409);
+        expect(blockedByClaim.body.code).toBe('ORDER_IN_PROGRESS');
+        expect((await Order.findById(claimedOrder._id)).orderStatus).toBe('entregado');
+    });
+
+    test('si el webhook de reembolso llega antes que la ruta, la devolución queda reembolsada y la respuesta no dice pendiente', async () => {
+        const product = await createProduct({ price: 100, quantity: 0 });
+        const order = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            totalPrice: 100
+        });
+        const returnRequest = await createReturn(order, {
+            status: 'recibida',
+            refundAmount: 100,
+            restock: true
+        });
+        stripeService.createRefund.mockImplementationOnce(async (params) => {
+            await sendWebhook(app, refundEvent({
+                id: 're_carrera_ruta_webhook',
+                payment_intent: params.payment_intent,
+                amount: 10000,
+                status: 'succeeded',
+                metadata: params.metadata
+            }, 'refund.updated')).expect(200);
+            return { id: 're_carrera_ruta_webhook', amount: 10000, status: 'pending' };
+        });
+
+        const response = await markReturn(returnRequest._id, {
+            status: 'reembolsada',
+            refundAmount: 100,
+            restock: true
+        }).expect(200);
+        expect(response.body.refundPending).toBeFalsy();
+        expect(response.body.return.status).toBe('reembolsada');
+        expect(response.body.return.refundStatus).toBe('completado');
+        const storedReturn = await Return.findById(returnRequest._id);
+        expect(storedReturn.status).toBe('reembolsada');
+        expect(storedReturn.refundStatus).toBe('completado');
+        expect((await Product.findById(product._id)).quantity).toBe(1);
+        expect((await Order.findById(order._id)).refundedAmount).toBe(100);
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    test('si el webhook adelanta la cancelación de la ruta, avisa una sola vez y no devuelve pendiente', async () => {
+        process.env.RESEND_API_KEY = 're_inventada_aviso';
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const order = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 2, price: 100, stockStatus: 'done' }],
+            totalPrice: 200
+        });
+        stripeService.createRefund.mockImplementationOnce(async (params) => {
+            await sendWebhook(app, refundEvent({
+                id: 're_cancel_adelantado',
+                payment_intent: params.payment_intent,
+                amount: 20000,
+                status: 'succeeded',
+                metadata: params.metadata
+            }, 'refund.updated')).expect(200);
+            return { id: 're_cancel_adelantado', amount: 20000, status: 'pending' };
+        });
+
+        const response = await cancelOrder(order._id).expect(200);
+        expect(response.body.orderStatus).toBe('cancelado');
+        expect(response.body.refundPending).toBeFalsy();
+        expect((await Order.findById(order._id)).refundedAmount).toBe(200);
+        expect((await Product.findById(product._id)).quantity).toBe(3);
+        expect(await Notification.countDocuments({ relatedOrder: order._id })).toBe(1);
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    test('si el webhook confirma la cancelación pendiente, avisa al cliente una sola vez', async () => {
+        process.env.RESEND_API_KEY = 're_inventada_aviso';
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const order = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 2, price: 100, stockStatus: 'done' }],
+            totalPrice: 200
+        });
+        stripeService.createRefund.mockResolvedValueOnce({
+            id: 're_cancel_avisa',
+            amount: 20000,
+            status: 'pending'
+        });
+        await cancelOrder(order._id).expect(200);
+        expect(await Notification.countDocuments({ relatedOrder: order._id })).toBe(0);
+        expect(emailService.sendEmail).not.toHaveBeenCalled();
+
+        const event = refundEvent({
+            id: 're_cancel_avisa',
+            payment_intent: order.stripePaymentIntentId,
+            amount: 20000,
+            status: 'succeeded',
+            metadata: { orderId: order._id.toString(), purpose: 'order_cancel' }
+        }, 'refund.updated');
+        await sendWebhook(app, event).expect(200);
+        await sendWebhook(app, event).expect(200);
+
+        expect((await Order.findById(order._id)).orderStatus).toBe('cancelado');
+        const notifications = await Notification.find({ relatedOrder: order._id });
+        expect(notifications).toHaveLength(1);
+        expect(notifications[0].title).toMatch(/cancelado/i);
+        expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+        const emailOptions = emailService.sendEmail.mock.calls[0][0];
+        expect(emailOptions.to).toBe(user.email);
+        expect(JSON.stringify(emailOptions)).toMatch(/cancelado/i);
+    });
+
+    test('un reembolso que pasa de succeeded a failed se descuenta, marca fallido y avisa en el panel', async () => {
+        const product = await createProduct({ price: 100, quantity: 0 });
+        const order = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 1, price: 100, stockStatus: 'done' }],
+            totalPrice: 100
+        });
+        const returnRequest = await createReturn(order, {
+            status: 'recibida',
+            refundAmount: 100,
+            restock: true
+        });
+        stripeService.createRefund.mockResolvedValueOnce({
+            id: 're_cambia_a_fallido',
+            amount: 10000,
+            status: 'succeeded'
+        });
+        await markReturn(returnRequest._id, {
+            status: 'reembolsada',
+            refundAmount: 100,
+            restock: true
+        }).expect(200);
+        expect((await Order.findById(order._id)).refundedAmount).toBe(100);
+        expect((await Return.findById(returnRequest._id)).refundStatus).toBe('completado');
+
+        const failedEvent = refundEvent({
+            id: 're_cambia_a_fallido',
+            payment_intent: order.stripePaymentIntentId,
+            amount: 10000,
+            status: 'failed',
+            metadata: {
+                orderId: order._id.toString(),
+                returnId: returnRequest._id.toString(),
+                purpose: 'return'
+            }
+        }, 'refund.failed');
+        await sendWebhook(app, failedEvent).expect(200);
+        await sendWebhook(app, failedEvent).expect(200);
+
+        expect((await Order.findById(order._id)).refundedAmount).toBe(0);
+        let storedReturn = await Return.findById(returnRequest._id);
+        expect(storedReturn.status).toBe('reembolsada');
+        expect(storedReturn.refundStatus).toBe('fallido');
+        expect((await Refund.findOne({ refundId: 're_cambia_a_fallido' })).status).toBe('failed');
+
+        // Un aviso succeeded antiguo después del fallo no vuelve a sumar.
+        await sendWebhook(app, refundEvent({
+            id: 're_cambia_a_fallido',
+            payment_intent: order.stripePaymentIntentId,
+            amount: 10000,
+            status: 'succeeded',
+            metadata: {
+                orderId: order._id.toString(),
+                returnId: returnRequest._id.toString(),
+                purpose: 'return'
+            }
+        }, 'refund.updated')).expect(200);
+        expect((await Order.findById(order._id)).refundedAmount).toBe(0);
+        storedReturn = await Return.findById(returnRequest._id);
+        expect(storedReturn.refundStatus).toBe('fallido');
+
+        const returnsPanel = await request(app)
+            .get('/api/returns/admin/all')
+            .set('x-auth-token', adminToken)
+            .expect(200);
+        const panelReturn = returnsPanel.body.returns.find((item) => item._id === returnRequest._id.toString());
+        expect(panelReturn.refundStatus).toBe('fallido');
+
+        const orderDetail = await request(app)
+            .get(`/api/order/${order._id}`)
+            .set('x-auth-token', adminToken)
+            .expect(200);
+        expect(orderDetail.body.refundFailed).toBe(true);
+        expect(orderDetail.body.failedRefundAmount).toBe(100);
+        expect(orderDetail.body.refundWarning).toMatch(/mano|fall/i);
+    });
+
+    test('un reembolso de cancelación que pasa a failed queda avisado en el detalle del pedido', async () => {
+        const product = await createProduct({ price: 100, quantity: 1 });
+        const order = await createOrder({
+            items: [{ product: product._id, name: product.name, quantity: 2, price: 100, stockStatus: 'done' }],
+            totalPrice: 200
+        });
+        await cancelOrder(order._id).expect(200);
+        const refund = await Refund.findOne({ order: order._id, purpose: 'order_cancel' });
+        await sendWebhook(app, refundEvent({
+            id: refund.refundId,
+            payment_intent: order.stripePaymentIntentId,
+            amount: 20000,
+            status: 'failed',
+            metadata: { orderId: order._id.toString(), purpose: 'order_cancel' }
+        }, 'refund.updated')).expect(200);
+
+        expect((await Order.findById(order._id)).orderStatus).toBe('cancelado');
+        expect((await Order.findById(order._id)).refundedAmount).toBe(0);
+        const orderDetail = await request(app)
+            .get(`/api/order/${order._id}`)
+            .set('x-auth-token', adminToken)
+            .expect(200);
+        expect(orderDetail.body.refundFailed).toBe(true);
+        expect(orderDetail.body.failedRefundAmount).toBe(200);
+        expect(orderDetail.body.refundWarning).toMatch(/mano|fall/i);
     });
 
     test('sin permiso de administrador no se puede cancelar ni cerrar devoluciones; datos internos a salvo', async () => {

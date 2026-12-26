@@ -569,12 +569,31 @@ const handleRefundReturn = async ({
                 {
                     $set: {
                         ...baseSet,
-                        stripeRefundId: existingRefund.refundId,
-                        refundStatus: 'procesando'
+                        stripeRefundId: existingRefund.refundId
                     }
                 }
             );
-            const updated = await fetchReturnForResponse(returnId);
+            await Return.updateOne(
+                {
+                    _id: returnId,
+                    refundClaimToken: returnToken,
+                    status: { $ne: 'reembolsada' }
+                },
+                { $set: { refundStatus: 'procesando' } }
+            );
+            let updated = await fetchReturnForResponse(returnId);
+            if (updated && updated.status === 'reembolsada') {
+                await finalizeReturnRefund(returnId, {
+                    sendEmail: true,
+                    refundId: existingRefund.refundId
+                });
+                updated = await fetchReturnForResponse(returnId);
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: updated
+                });
+            }
             return res.json({
                 success: true,
                 refundPending: true,
@@ -585,7 +604,15 @@ const handleRefundReturn = async ({
 
         await Return.updateOne(
             { _id: returnId, refundClaimToken: returnToken },
-            { $set: { ...baseSet, refundStatus: 'procesando' } }
+            { $set: { ...baseSet } }
+        );
+        await Return.updateOne(
+            {
+                _id: returnId,
+                refundClaimToken: returnToken,
+                status: { $ne: 'reembolsada' }
+            },
+            { $set: { refundStatus: 'procesando' } }
         );
 
         const failedCount = await Refund.countDocuments({
@@ -607,7 +634,11 @@ const handleRefundReturn = async ({
             });
         } catch (error) {
             await Return.updateOne(
-                { _id: returnId, refundClaimToken: returnToken },
+                {
+                    _id: returnId,
+                    refundClaimToken: returnToken,
+                    status: { $ne: 'reembolsada' }
+                },
                 { $set: { refundStatus: 'fallido' } }
             );
             if (error instanceof stripeService.StripeConfigError) {
@@ -638,10 +669,26 @@ const handleRefundReturn = async ({
             : 'procesando';
         await Return.updateOne(
             { _id: returnId, refundClaimToken: returnToken },
-            { $set: { stripeRefundId: result.refundId, refundStatus: nextRefundStatus } }
+            { $set: { stripeRefundId: result.refundId } }
         );
+        await Return.updateOne(
+            {
+                _id: returnId,
+                refundClaimToken: returnToken,
+                status: { $ne: 'reembolsada' }
+            },
+            { $set: { refundStatus: nextRefundStatus } }
+        );
+        const afterRecord = await fetchReturnForResponse(returnId);
 
         if (result.status === 'failed' || result.status === 'canceled') {
+            if (afterRecord && afterRecord.status === 'reembolsada') {
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: afterRecord
+                });
+            }
             throw new ReturnError(
                 'No se ha podido completar el reembolso. No se ha cambiado nada.',
                 502,
@@ -650,12 +697,18 @@ const handleRefundReturn = async ({
         }
 
         if (result.status === 'pending') {
-            const updated = await fetchReturnForResponse(returnId);
+            if (afterRecord && afterRecord.status === 'reembolsada') {
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: afterRecord
+                });
+            }
             return res.json({
                 success: true,
                 refundPending: true,
                 message: 'El reembolso está pendiente de confirmación en Stripe.',
-                return: updated
+                return: afterRecord
             });
         }
 

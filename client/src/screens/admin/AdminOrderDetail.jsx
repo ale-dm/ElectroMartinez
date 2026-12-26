@@ -151,6 +151,18 @@ const AdminOrderDetail = () => {
                     </div>
                 </div>
 
+                {order.refundFailed && (
+                    <div className='mb-6 bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3'>
+                        <span className='material-symbols-outlined text-red-600'>warning</span>
+                        <div>
+                            <p className='font-semibold text-red-800'>Reembolso fallido</p>
+                            <p className='text-sm text-red-700'>
+                                {order.refundWarning || `Un reembolso de ${Number(order.failedRefundAmount || 0).toFixed(2)} € ha fallado: el dinero no ha llegado; hay que devolverlo a mano.`}
+                            </p>
+                        </div>
+                    </div>
+                )}
+
                 <div className='grid grid-cols-1 lg:grid-cols-3 gap-8'>
                     {/* Información del pedido */}
                     <div className='lg:col-span-2 space-y-6'>
@@ -166,20 +178,32 @@ const AdminOrderDetail = () => {
                                     <label className='block text-sm font-medium text-gray-700 mb-3'>
                                         Estado del Pedido
                                     </label>
-                                    <div className='flex gap-3'>
+                                    <div className='flex flex-wrap gap-3 items-center'>
                                         {getStatusBadge(order.orderStatus)}
-                                        <select
-                                            value={order.orderStatus}
-                                            onChange={(e) => handleStatusChange(e.target.value)}
-                                            className='flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                                        >
-                                            <option value='pendiente'>Pendiente</option>
-                                            <option value='confirmado'>Confirmado</option>
-                                            <option value='procesando'>Procesando</option>
-                                            <option value='enviado'>Enviado</option>
-                                            <option value='entregado'>Entregado</option>
-                                            <option value='cancelado'>Cancelado</option>
-                                        </select>
+                                        {order.orderStatus === 'cancelado' ? (
+                                            <span className='text-sm text-gray-600'>
+                                                Un pedido cancelado no se puede reactivar.
+                                            </span>
+                                        ) : (order.refundPending || order.refundInProgress) ? (
+                                            <span className='text-sm text-gray-600'>
+                                                {order.refundPending
+                                                    ? 'Hay un reembolso pendiente de confirmación en Stripe. No se puede cambiar de estado.'
+                                                    : 'Hay otra operación en curso para este pedido. No se puede cambiar de estado.'}
+                                            </span>
+                                        ) : (
+                                            <select
+                                                value={order.orderStatus}
+                                                onChange={(e) => handleStatusChange(e.target.value)}
+                                                className='flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                            >
+                                                <option value='pendiente'>Pendiente</option>
+                                                <option value='confirmado'>Confirmado</option>
+                                                <option value='procesando'>Procesando</option>
+                                                <option value='enviado'>Enviado</option>
+                                                <option value='entregado'>Entregado</option>
+                                                <option value='cancelado'>Cancelado</option>
+                                            </select>
+                                        )}
                                     </div>
                                 </div>
 
