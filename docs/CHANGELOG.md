@@ -2,6 +2,12 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (pedidos: tarjetas de «Mis pedidos» sin cortes en móvil)
+
+- Fix #56: la cabecera de cada tarjeta en `client/src/screens/UserDashboard.jsx` envuelve en móvil (`flex-wrap`, `min-w-0`, `max-w-full` y `ml-auto`) y las etiquetas de estado también pueden saltar de línea. El número (formato `ORD-AAAAMMDD-NNNNN`), la fecha, el precio y las dos etiquetas quedan dentro de la tarjeta en 320 y 390 px; en escritorio las posiciones no cambian.
+- Medido en `agent-browser` con un servidor simulado local, sin tocar el repo: antes a 320 px la tarjeta acababa en x=280 y el bloque de precio/etiquetas llegaba a x=389,5 («Reembolsado» fuera, `scrollWidth` 389 frente a 320); a 390 px llegaba a x=389,5 con la tarjeta en x=350. Después: ningún elemento de las tres tarjetas sobresale ni se recorta en 320 y 390 px, `scrollWidth` igual al ancho de ventana y sin desplazamiento horizontal; a 1280 px las cajas de los encabezados coinciden con las de antes.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde. Sin cambios en `server/` ni en la lógica. La pestaña «Devoluciones» usa el mismo patrón y a 320 px con un importe de cinco cifras sobresale 11,6 px de su tarjeta; fuera del alcance de esta issue.
+
 ## 2026-12-26 (pedidos: estado de pago «Reembolsado» en cancelados ya reembolsados)
 
 - Feature #54: un pedido cancelado, con `paymentStatus: 'pagado'` y `refundedAmount` mayor o igual que `totalPrice` (comparado en céntimos, solo con `totalPrice > 0`) muestra «Reembolsado» en la lista y el detalle del panel y en Mis Pedidos del cliente. La regla está en `client/src/helpers/paymentStatusDisplay.js` y no cambia el enum `paymentStatus` ni los datos; las rutas ya devolvían `refundedAmount`.
