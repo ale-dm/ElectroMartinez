@@ -26,7 +26,7 @@ Plataforma de comercio electrónico completa construida con el stack MERN (Mongo
 
 ## 📋 Prerequisitos
 
-- Node.js (v18 o superior)
+- Node.js (v20.19 o superior)
 - MongoDB Atlas account o MongoDB local
 - npm o yarn
 - Cuentas en: Cloudinary, Stripe, Resend
