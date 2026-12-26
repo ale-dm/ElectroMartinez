@@ -2,6 +2,12 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (devoluciones: tarjetas de «Devoluciones» sin cortes en móvil)
+
+- Fix #58: la cabecera de cada tarjeta de «Devoluciones» en `client/src/screens/UserDashboard.jsx` envuelve en móvil (`flex-wrap`, `gap-x-4 gap-y-2`, `min-w-0`, `max-w-full`, `ml-auto` y `break-words`), igual que las tarjetas de «Mis pedidos» (#56). Número de devolución, pedido, fecha, importe y etiqueta de estado quedan dentro de la tarjeta; el resto de la tarjeta (productos, motivo y aviso de rechazo) no tiene desbordes.
+- Medido en `agent-browser` con un servidor simulado local fuera del repo, con importes de cinco cifras (`12345.67€` y `99999.99€`) y la etiqueta más larga («En Inspección»): antes a 320 px la tarjeta acababa en x=280 y el importe y la etiqueta llegaban a x=291,59 (11,59 px fuera, con `scrollWidth` 227 frente a los 190 de la cabecera); a 390 px ya cabía sin desbordes. Después: ningún elemento sobresale ni se recorta en 320 y 390 px y el `scrollWidth` coincide con el ancho de ventana (320 y 390); a 1280 px las cajas de cabecera, importe y etiqueta mantienen las posiciones de antes (cabecera x=385..602,63; importe y etiqueta hasta x=1215).
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde. Sin cambios en `server/` ni en la lógica.
+
 ## 2026-12-26 (pedidos: tarjetas de «Mis pedidos» sin cortes en móvil)
 
 - Fix #56: la cabecera de cada tarjeta en `client/src/screens/UserDashboard.jsx` envuelve en móvil (`flex-wrap`, `min-w-0`, `max-w-full` y `ml-auto`) y las etiquetas de estado también pueden saltar de línea. El número (formato `ORD-AAAAMMDD-NNNNN`), la fecha, el precio y las dos etiquetas quedan dentro de la tarjeta en 320 y 390 px; en escritorio las posiciones no cambian.
