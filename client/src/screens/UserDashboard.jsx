@@ -745,9 +745,9 @@ const UserDashboard = () => {
                                     <div className='space-y-4'>
                                         {returns.map((returnItem) => (
                                             <div key={returnItem._id} className='border border-gray-200 rounded-lg p-6 hover:shadow-md transition-shadow'>
-                                                <div className='flex justify-between items-start mb-4'>
-                                                    <div>
-                                                        <h3 className='font-bold text-secondary text-lg mb-1'>
+                                                <div className='flex flex-wrap justify-between items-start gap-x-4 gap-y-2 mb-4'>
+                                                    <div className='min-w-0'>
+                                                        <h3 className='font-bold text-secondary text-lg mb-1 break-words'>
                                                             {returnItem.returnNumber}
                                                         </h3>
                                                         <p className='text-sm text-gray-600'>
@@ -761,7 +761,7 @@ const UserDashboard = () => {
                                                             })}
                                                         </p>
                                                     </div>
-                                                    <div className='text-right'>
+                                                    <div className='text-right min-w-0 max-w-full ml-auto'>
                                                         <p className='font-bold text-primary text-xl mb-2'>
                                                             {returnItem.refundAmount?.toFixed(2)}€
                                                         </p>
