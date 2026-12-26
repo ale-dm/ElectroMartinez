@@ -3,6 +3,7 @@ const router = express.Router();
 const Order = require('../models/Order');
 const Notification = require('../models/Notification');
 const auth = require('../middleware/auth');
+const optionalAuth = require('../middleware/optionalAuth');
 const adminAuth = require('../middleware/adminAuth');
 const { sendEmail, sendEmailWithAttachment, orderStatusEmail, invoiceEmail } = require('../services/emailService');
 const { generateInvoice } = require('../services/pdfService');
@@ -24,13 +25,37 @@ const rejectUnpaidCheckoutInvoice = (order, res) => {
     return true;
 };
 
+const findOwnReservation = async (userId) => {
+    if (!userId) return null;
+
+    const order = await Order.findOne({
+        user: userId,
+        paymentFlow: 'stripe_checkout',
+        paymentStatus: 'pendiente',
+        reservationStatus: 'active',
+        reservationPreparedAt: { $exists: true }
+    })
+        .sort({ createdAt: -1 })
+        .select('items coupon');
+
+    if (!order) return null;
+
+    return {
+        items: order.items,
+        couponCode: order.coupon && order.coupon.code
+    };
+};
+
 // @route   POST /api/order/quote
-// @desc    Calcular el desglose de precios, descuentos, IVA y total desde la base de datos
-// @access  Public
-router.post('/quote', async (req, res) => {
+// @desc    Calcular el desglose de precios, descuentos, IVA y total desde la base de datos.
+//          Con sesión válida cuenta como disponibles las existencias y el cupón que ese
+//          usuario ya tiene apartados en su pedido pendiente (nunca se fía del cuerpo).
+// @access  Public (sesión opcional)
+router.post('/quote', optionalAuth, async (req, res) => {
     try {
         const { items, couponCode } = req.body || {};
-        const { breakdown } = await resolveCartQuote({ items, couponCode });
+        const ownReservation = await findOwnReservation(req.user && req.user.id);
+        const { breakdown } = await resolveCartQuote({ items, couponCode, ownReservation });
         res.json(breakdown);
     } catch (error) {
         if (error instanceof PricingError) {

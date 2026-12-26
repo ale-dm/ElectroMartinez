@@ -15,6 +15,7 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
 const Coupon = require('../models/Coupon');
+const Notification = require('../models/Notification');
 const Counter = require('../models/Counter');
 const User = require('../models/User');
 const { generateInvoice } = require('../services/pdfService');
@@ -145,7 +146,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
     beforeAll(async () => {
         await mongoose.connect(process.env.MONGO_URL, { dbName: 'pruebas-stripe-checkout' });
         app = createApp();
-        await Promise.all([Order.init(), Coupon.init(), Product.init()]);
+        await Promise.all([Order.init(), Coupon.init(), Product.init(), Notification.init()]);
 
         category = await Category.create({ name: 'Categoría pagos' });
         user = await User.create({
@@ -179,7 +180,8 @@ describe('Stripe Checkout incrustado y webhook', () => {
             Order.deleteMany({}),
             Product.deleteMany({}),
             Coupon.deleteMany({}),
-            Counter.deleteMany({})
+            Counter.deleteMany({}),
+            Notification.deleteMany({})
         ]);
 
         jest.spyOn(stripeService, 'createCheckoutSession').mockResolvedValue({
@@ -391,6 +393,14 @@ describe('Stripe Checkout incrustado y webhook', () => {
         const emailOptions = emailService.sendEmail.mock.calls[0][0];
         expect(emailOptions.to).toBe(user.email);
 
+        const notifications = await Notification.find({ relatedOrder: orderId });
+        expect(notifications).toHaveLength(1);
+        expect(notifications[0].user.toString()).toBe(user._id.toString());
+        expect(notifications[0].type).toBe('order_status');
+        expect(notifications[0].title).toBe('✅ Pedido confirmado');
+        expect(notifications[0].message).toContain(order.orderNumber);
+        expect(notifications[0].link).toBe('/dashboard/user');
+
         expect(await Order.countDocuments()).toBe(1);
     });
 
@@ -428,6 +438,7 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect((await Product.findById(product._id)).quantity).toBe(9);
         expect((await Coupon.findById(coupon._id)).usedCount).toBe(1);
         expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+        expect(await Notification.countDocuments({ relatedOrder: orderId })).toBe(1);
     });
 
     test('rechaza un aviso sin firma válida y no marca nada como pagado', async () => {

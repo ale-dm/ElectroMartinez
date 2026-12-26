@@ -280,7 +280,6 @@ const Checkout = () => {
 
             setSession({
                 clientSecret: data.clientSecret,
-                orderId: data.orderId,
                 orderNumber: data.orderNumber,
                 key: keyAtStart
             });
@@ -314,11 +313,6 @@ const Checkout = () => {
             return;
         }
         startPayment();
-    };
-
-    const handleComplete = () => {
-        if (!session?.orderId) return;
-        navigate(`/pedido-confirmado/${session.orderId}`);
     };
 
     if (authLoading) {
@@ -593,8 +587,7 @@ const Checkout = () => {
                                             <EmbeddedCheckoutProvider
                                                 stripe={stripePromise}
                                                 options={{
-                                                    clientSecret: session.clientSecret,
-                                                    onComplete: handleComplete
+                                                    clientSecret: session.clientSecret
                                                 }}
                                             >
                                                 <EmbeddedCheckout className='w-full' />

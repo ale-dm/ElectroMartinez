@@ -73,7 +73,13 @@ export default function useCartQuote(items, couponCode = '') {
             body.couponCode = couponCode;
         }
 
-        axios.post(`${URLDevelopment}/api/order/quote`, body, { signal: controller.signal })
+        const token = localStorage.getItem('token');
+        const config = { signal: controller.signal };
+        if (token) {
+            config.headers = { 'x-auth-token': token };
+        }
+
+        axios.post(`${URLDevelopment}/api/order/quote`, body, config)
             .then((res) => {
                 if (requestId !== requestSeq.current) return;
                 const data = res.data;

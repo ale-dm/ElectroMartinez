@@ -907,6 +907,109 @@ describe('Reservas de existencias y cupón (#45)', () => {
         expect((await Product.findById(product2._id)).quantity).toBe(1);
     });
 
+    test('el dueño del apartado puede pedir su desglose y reutilizar su pedido; otro o anónimo no', async () => {
+        const product = await createProduct({ name: 'Última con cupón', price: 100, quantity: 1 });
+        const coupon = await createCoupon({ code: 'UNICO', discount: 10, usageLimit: 1 });
+        const first = await createCheckout(product, { couponCode: 'UNICO', expectedTotal: 90 }).expect(200);
+
+        expect((await getRawProduct(product._id)).quantity).toBe(0);
+        expect((await getRawCoupon(coupon._id)).usedCount).toBe(1);
+
+        const quotePayload = {
+            items: [{ product: product._id.toString(), quantity: 1 }],
+            couponCode: 'UNICO',
+            // El cuerpo nunca decide de quién es la reserva.
+            userId: user._id.toString(),
+            user: user._id.toString()
+        };
+
+        const ownQuote = await request(app)
+            .post('/api/order/quote')
+            .set('x-auth-token', token)
+            .send(quotePayload)
+            .expect(200);
+        expect(ownQuote.body.totalPrice).toBe(90);
+        expect(ownQuote.body.coupon).toMatchObject({ applied: true });
+        expect(ownQuote.body.lines[0].stock).toBe(1);
+
+        const again = await createCheckout(product, { couponCode: 'UNICO', expectedTotal: 90 }).expect(200);
+        expect(again.body.orderId).toBe(first.body.orderId);
+        expect(again.body.sessionId).toBe(first.body.sessionId);
+        expect(await Order.countDocuments()).toBe(1);
+        expect((await getInternalOrder(first.body.orderId)).reservationStatus).toBe('active');
+        expect((await getRawProduct(product._id)).quantity).toBe(0);
+        expect((await getRawCoupon(coupon._id)).usedCount).toBe(1);
+        expect(stripeService.createCheckoutSession).toHaveBeenCalledTimes(1);
+
+        const otherQuote = await request(app)
+            .post('/api/order/quote')
+            .set('x-auth-token', otherToken)
+            .send(quotePayload)
+            .expect(400);
+        expect(otherQuote.body.code).toBe('INSUFFICIENT_STOCK');
+
+        const anonymousQuote = await request(app)
+            .post('/api/order/quote')
+            .send(quotePayload)
+            .expect(400);
+        expect(anonymousQuote.body.code).toBe('INSUFFICIENT_STOCK');
+
+        const invalidTokenQuote = await request(app)
+            .post('/api/order/quote')
+            .set('x-auth-token', 'token-invalido')
+            .send(quotePayload)
+            .expect(400);
+        expect(invalidTokenQuote.body.code).toBe('INSUFFICIENT_STOCK');
+
+        // Con existencias de sobra, el cupón de un solo uso solo vale para quien lo apartó.
+        const product2 = await createProduct({ name: 'Cupón de un uso', price: 100, quantity: 5 });
+        const coupon2 = await createCoupon({ code: 'UNOUSO', discount: 20, usageLimit: 1 });
+        const couponOrder = await createCheckout(product2, {
+            token: otherToken,
+            couponCode: 'UNOUSO',
+            expectedTotal: 80
+        }).expect(200);
+
+        const ownerCouponQuote = await request(app)
+            .post('/api/order/quote')
+            .set('x-auth-token', otherToken)
+            .send({
+                items: [{ product: product2._id.toString(), quantity: 1 }],
+                couponCode: 'UNOUSO'
+            })
+            .expect(200);
+        expect(ownerCouponQuote.body.totalPrice).toBe(80);
+        expect(ownerCouponQuote.body.coupon).toMatchObject({ applied: true });
+
+        const otherCouponQuote = await request(app)
+            .post('/api/order/quote')
+            .set('x-auth-token', token)
+            .send({
+                items: [{ product: product2._id.toString(), quantity: 1 }],
+                couponCode: 'UNOUSO'
+            })
+            .expect(200);
+        expect(otherCouponQuote.body.totalPrice).toBe(100);
+        expect(otherCouponQuote.body.coupon).toMatchObject({ applied: false, reason: 'exhausted' });
+
+        const anonymousCouponQuote = await request(app)
+            .post('/api/order/quote')
+            .send({
+                items: [{ product: product2._id.toString(), quantity: 1 }],
+                couponCode: 'UNOUSO'
+            })
+            .expect(200);
+        expect(anonymousCouponQuote.body.totalPrice).toBe(100);
+        expect(anonymousCouponQuote.body.coupon).toMatchObject({ applied: false, reason: 'exhausted' });
+
+        const againCoupon = await createCheckout(product2, {
+            token: otherToken,
+            couponCode: 'UNOUSO',
+            expectedTotal: 80
+        }).expect(200);
+        expect(againCoupon.body.orderId).toBe(couponOrder.body.orderId);
+    });
+
     test('las rutas antiguas ya no existen y lo reservado sigue protegido', async () => {
         const product = await createProduct({ price: 100, quantity: 1 });
         const created = await createCheckout(product, { token }).expect(200);

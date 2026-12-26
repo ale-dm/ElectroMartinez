@@ -267,7 +267,7 @@ ecommerce-mern/
 - `DELETE /api/product/:productId` - Eliminar producto (Admin)
 
 ### Pedidos
-- `POST /api/order/quote` - Calcular subtotal, descuento, IVA, envío y total con datos del servidor (Público)
+- `POST /api/order/quote` - Calcular subtotal, descuento, IVA, envío y total con datos del servidor (Público; con sesión válida cuenta lo que ese usuario tiene apartado en su pago pendiente)
 - `GET /api/order/user` - Pedidos del usuario (Privado)
 - `GET /api/order/:orderId` - Detalle de pedido (Privado)
 - `GET /api/order/:orderId/invoice` - Descargar factura PDF (Privado)
