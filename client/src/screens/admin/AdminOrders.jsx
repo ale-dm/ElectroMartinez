@@ -78,16 +78,23 @@ const AdminOrders = () => {
                     'x-auth-token': localStorage.getItem('token')
                 }
             };
-            await axios.put(
+            const res = await axios.put(
                 `${URLDevelopment}/api/order/${orderId}/status`,
                 { orderStatus: newStatus },
                 config
             );
-            toast.success('Estado actualizado correctamente');
+            const warning = res.data?.warning;
+            if (res.data?.refundPending) {
+                toast.info(warning || 'El reembolso está pendiente de confirmación en Stripe');
+            } else if (warning) {
+                toast.warning(warning);
+            } else {
+                toast.success('Estado actualizado correctamente');
+            }
             await fetchOrders();
         } catch (err) {
             console.error('Error al actualizar estado:', err);
-            toast.error('Error al actualizar estado');
+            toast.error(err.response?.data?.msg || 'Error al actualizar estado');
         }
     }, [fetchOrders]);
 

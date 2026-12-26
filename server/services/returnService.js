@@ -258,20 +258,34 @@ const sumRefundedCents = (returns) => {
  * Calcula el tope de reembolso de una devolución y el importe por defecto.
  * `previousReturns` son las demás devoluciones del mismo pedido (sin la actual).
  * `items` son las líneas de la devolución que se está valorando.
+ * `externalRefundedCents` son reembolsos del pedido ajenos a devoluciones (panel de Stripe o cancelación).
+ * Si una sola devolución incluye todas las unidades del pedido, el tope incluye los gastos de envío.
  * El resultado son céntimos enteros para no arrastrar errores de redondeo.
  */
-const calculateRefundLimit = ({ order, previousReturns = [], items = [] }) => {
+const calculateRefundLimit = ({
+    order,
+    previousReturns = [],
+    items = [],
+    externalRefundedCents = 0
+}) => {
     const catalog = buildOrderCatalog(order);
+    const totalPaidCents = Math.max(0, toCents(order && order.totalPrice) || 0);
     const paidItemsCents = getPaidItemsCents(order);
     const previousCounted = sumCountedReturnQuantities(previousReturns);
     const candidateQuantities = sumItemQuantities(items);
     const allCounted = addQuantities(previousCounted, candidateQuantities);
 
-    const entitlementCents = proportionalEntitlementCents({
-        catalog,
-        paidItemsCents,
-        returnedQuantities: allCounted
-    });
+    // Los gastos de envío solo entran si esta devolución por sí sola incluye todas
+    // las unidades del pedido; en devoluciones parciales (aunque sumen el pedido) no.
+    const candidateCoversWholeOrder = areAllUnitsReturned(catalog, candidateQuantities);
+    const previousHasCountedUnits = Array.from(previousCounted.values()).some((quantity) => quantity > 0);
+    const entitlementCents = candidateCoversWholeOrder && !previousHasCountedUnits
+        ? totalPaidCents
+        : proportionalEntitlementCents({
+            catalog,
+            paidItemsCents,
+            returnedQuantities: allCounted
+        });
     const previousEntitlementCents = proportionalEntitlementCents({
         catalog,
         paidItemsCents,
@@ -281,7 +295,8 @@ const calculateRefundLimit = ({ order, previousReturns = [], items = [] }) => {
     // céntimos de las anteriores (la diferencia acumulada suma el total exacto).
     const thisEntitlementCents = Math.max(0, entitlementCents - previousEntitlementCents);
     const previousRefundedCents = sumRefundedCents(previousReturns);
-    const remainingPaidCents = Math.max(0, paidItemsCents - previousRefundedCents);
+    const externalCents = Math.max(0, Math.floor(Number(externalRefundedCents) || 0));
+    const remainingPaidCents = Math.max(0, totalPaidCents - previousRefundedCents - externalCents);
     const capCents = Math.max(0, Math.min(thisEntitlementCents, remainingPaidCents));
 
     return {
@@ -292,7 +307,9 @@ const calculateRefundLimit = ({ order, previousReturns = [], items = [] }) => {
         previousEntitlementCents,
         thisEntitlementCents,
         paidItemsCents,
-        previousRefundedCents
+        totalPaidCents,
+        previousRefundedCents,
+        externalRefundedCents: externalCents
     };
 };
 

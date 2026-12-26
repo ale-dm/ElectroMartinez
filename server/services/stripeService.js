@@ -72,6 +72,18 @@ const expireCheckoutSession = (sessionId) => {
     return stripe.checkout.sessions.expire(sessionId);
 };
 
+const createRefund = (params, options) => {
+    const stripe = getStripeClient();
+    return options
+        ? stripe.refunds.create(params, options)
+        : stripe.refunds.create(params);
+};
+
+const retrieveRefund = (refundId) => {
+    const stripe = getStripeClient();
+    return stripe.refunds.retrieve(refundId);
+};
+
 module.exports = {
     StripeConfigError,
     getTestStripeKey,
@@ -81,5 +93,7 @@ module.exports = {
     constructWebhookEvent,
     createCheckoutSession,
     retrieveCheckoutSession,
-    expireCheckoutSession
+    expireCheckoutSession,
+    createRefund,
+    retrieveRefund
 };

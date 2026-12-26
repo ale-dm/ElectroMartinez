@@ -1346,12 +1346,8 @@ describe('Reservas de existencias y cupón (#45)', () => {
         const created = await createCheckout(product, { couponCode: 'DIEZ' }).expect(200);
         const orderId = created.body.orderId;
 
-        // El administrador cambia el estado de pago a mano mientras la reserva sigue viva.
-        await request(app)
-            .put(`/api/order/${orderId}/payment`)
-            .set('x-auth-token', adminToken)
-            .send({ paymentStatus: 'rechazado' })
-            .expect(200);
+        // El pedido quedó rechazado mientras la reserva sigue viva (por ejemplo, de un proceso anterior).
+        await Order.updateOne({ _id: orderId }, { $set: { paymentStatus: 'rechazado' } });
         expect((await getInternalOrder(orderId)).paymentStatus).toBe('rechazado');
         expect((await getRawProduct(product._id)).quantity).toBe(0);
 
@@ -1371,11 +1367,7 @@ describe('Reservas de existencias y cupón (#45)', () => {
         const product2 = await createProduct({ name: 'Pagado a mano rechazado', price: 100, quantity: 1 });
         const created2 = await createCheckout(product2, { token: otherToken }).expect(200);
         const orderId2 = created2.body.orderId;
-        await request(app)
-            .put(`/api/order/${orderId2}/payment`)
-            .set('x-auth-token', adminToken)
-            .send({ paymentStatus: 'rechazado' })
-            .expect(200);
+        await Order.updateOne({ _id: orderId2 }, { $set: { paymentStatus: 'rechazado' } });
         stripeService.retrieveCheckoutSession.mockResolvedValueOnce({
             id: created2.body.sessionId,
             status: 'complete',

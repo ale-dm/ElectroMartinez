@@ -88,6 +88,18 @@ const productSchema = new mongoose.Schema({
         select: false,
         default: undefined
     },
+    // Devoluciones cuyo aparato se ha repuesto en existencias y pedidos ya repuestos al cancelarse.
+    // No deben salir en las respuestas de la API.
+    restockedReturnIds: {
+        type: [{ type: ObjectId, ref: 'Return' }],
+        select: false,
+        default: undefined
+    },
+    restockedOrderIds: {
+        type: [{ type: ObjectId, ref: 'Order' }],
+        select: false,
+        default: undefined
+    },
     sold: {
         type: Number,
         default: 0

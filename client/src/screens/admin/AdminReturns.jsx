@@ -41,6 +41,8 @@ const AdminReturns = () => {
     const [newStatus, setNewStatus] = useState('');
     const [adminNotes, setAdminNotes] = useState('');
     const [rejectReason, setRejectReason] = useState('');
+    const [refundAmount, setRefundAmount] = useState('');
+    const [restock, setRestock] = useState(false);
 
     useEffect(() => {
         if (!isAuthenticated || user?.role !== 1) {
@@ -76,6 +78,12 @@ const AdminReturns = () => {
         setNewStatus(nextStatuses[0] || '');
         setAdminNotes(returnItem.adminNotes || '');
         setRejectReason(returnItem.rejectReason || '');
+        setRefundAmount(
+            returnItem.refundAmount === undefined || returnItem.refundAmount === null
+                ? ''
+                : String(returnItem.refundAmount)
+        );
+        setRestock(Boolean(returnItem.restock));
         setShowModal(true);
     };
 
@@ -91,17 +99,37 @@ const AdminReturns = () => {
                 }
             };
 
-            await axios.put(
+            const payload = {
+                status: newStatus,
+                adminNotes,
+                rejectReason: newStatus === 'rechazada' ? rejectReason : undefined
+            };
+
+            if (newStatus === 'reembolsada') {
+                if (refundAmount !== '') {
+                    const parsedAmount = Number(refundAmount);
+                    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+                        toast.error('El importe a reembolsar no es válido');
+                        return;
+                    }
+                    payload.refundAmount = parsedAmount;
+                }
+                payload.restock = restock;
+            }
+
+            const res = await axios.put(
                 `${URLDevelopment}/api/returns/admin/${selectedReturn._id}/status`,
-                {
-                    status: newStatus,
-                    adminNotes,
-                    rejectReason: newStatus === 'rechazada' ? rejectReason : undefined
-                },
+                payload,
                 config
             );
 
-            toast.success('Estado actualizado correctamente');
+            if (res.data?.refundPending) {
+                toast.info(res.data.message || 'El reembolso está pendiente de confirmación en Stripe');
+            } else if (res.data?.warning) {
+                toast.warning(res.data.warning);
+            } else {
+                toast.success('Estado actualizado correctamente');
+            }
             setShowModal(false);
             fetchReturns();
         } catch (error) {
@@ -362,6 +390,36 @@ const AdminReturns = () => {
                                     ))}
                                 </select>
                             </div>
+                            )}
+
+                            {newStatus === 'reembolsada' && (
+                                <div className='space-y-4 bg-gray-50 rounded-lg p-4'>
+                                    <div>
+                                        <label className='block text-sm font-medium text-gray-700 mb-1'>
+                                            Importe a reembolsar (€)
+                                        </label>
+                                        <input
+                                            type='number'
+                                            min='0'
+                                            step='0.01'
+                                            value={refundAmount}
+                                            onChange={(e) => setRefundAmount(e.target.value)}
+                                            className='w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary'
+                                        />
+                                        <p className='text-xs text-gray-500 mt-1'>
+                                            Por defecto el máximo permitido; puedes indicar un importe parcial sin superarlo.
+                                        </p>
+                                    </div>
+                                    <label className='flex items-start gap-2 text-sm text-gray-700'>
+                                        <input
+                                            type='checkbox'
+                                            checked={restock}
+                                            onChange={(e) => setRestock(e.target.checked)}
+                                            className='mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary'
+                                        />
+                                        <span>El aparato se puede volver a vender (reponer existencias)</span>
+                                    </label>
+                                </div>
                             )}
 
                             {newStatus === 'rechazada' && (

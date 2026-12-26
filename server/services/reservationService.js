@@ -192,8 +192,8 @@ const markOrderReservationReleased = async (orderId) => {
     );
     if (rejected.matchedCount) return;
 
-    // El estado de pago ya no era pendiente (por ejemplo, un administrador lo pasó
-    // a rechazado): se marca la reserva como liberada sin tocar un pedido pagado.
+    // El estado de pago ya no era pendiente (por ejemplo, un intento anterior
+    // lo dejó rechazado): se marca la reserva como liberada sin tocar un pedido pagado.
     await Order.updateOne(
         { _id: orderId, paymentStatus: { $ne: 'pagado' } },
         { $set: { reservationStatus: 'released' } }
