@@ -125,7 +125,9 @@ const AdminProductForm = () => {
 
     const fetchProduct = async () => {
         try {
-            const res = await axios.get(`${URLDevelopment}/api/product/${id}`);
+            const res = await axios.get(`${URLDevelopment}/api/admin/products/${id}`, {
+                headers: { 'x-auth-token': localStorage.getItem('token') }
+            });
             const product = res.data;
             
             setFormData({
@@ -462,12 +464,18 @@ const AdminProductForm = () => {
 
             if (isEditMode) {
                 await axios.put(`${URLDevelopment}/api/product/${id}`, form, {
-                    headers: { 'Content-Type': 'multipart/form-data' }
+                    headers: {
+                        'Content-Type': 'multipart/form-data',
+                        'x-auth-token': localStorage.getItem('token')
+                    }
                 });
                 toast.success('Producto actualizado correctamente');
             } else {
                 await axios.post(`${URLDevelopment}/api/product`, form, {
-                    headers: { 'Content-Type': 'multipart/form-data' }
+                    headers: {
+                        'Content-Type': 'multipart/form-data',
+                        'x-auth-token': localStorage.getItem('token')
+                    }
                 });
                 toast.success('Producto creado correctamente');
             }

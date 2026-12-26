@@ -2,6 +2,15 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (productos: la API pública oculta los campos internos de gestión)
+
+- Fix #27: las rutas públicas y de cliente de `server/routes/product.route.js` (`list`, `featured`, `by-category`, `filter`, `search`, `recommendations`, `recently-viewed` y la ficha `/:productId`) dejan de devolver `costPrice`, `wholesalePrice`, `supplier`, `warehouseLocation`, `minStock`, `maxStock` y `restockDays`. La web pública no usaba ninguno y los precios, descuentos y existencias que ve el cliente no cambian. La ocultación está en `server/services/productVisibility.js`.
+- `/api/product/list` y `/api/product/filter` ya no aceptan cualquier campo para ordenar o filtrar: `sortBy`/`order` se validan contra una lista blanca y los filtros solo admiten campos públicos y valores primitivos (el rango de precio solo acepta dos números), de modo que no se puedan deducir campos internos ordenando o filtrando ni colar operadores de Mongo; lo no válido responde 400 sin datos internos.
+- El panel de administración carga el producto a editar desde la nueva ruta privada `GET /api/admin/products/:id` (`auth` + `adminAuth`), que devuelve el documento completo. Un administrador autenticado sigue viendo los campos internos en la ficha pública; sin sesión, con usuario normal o con token caducado/inválido la ficha responde como anónima y sin ellos. Las respuestas de POST/PUT de producto siguen siendo completas y actualizar desde el panel conserva los campos internos.
+- Revisadas las demás rutas que poblaban productos (pedidos del cliente, panel de pedidos, devoluciones, reseñas, avisos y cupones): ya seleccionaban solo campos públicos o no devolvían el producto poblado, así que no necesitan cambios. Los campos técnicos con `select: false` de `Product` siguen sin salir.
+- Pruebas nuevas en `server/__tests__/product-internal-fields.test.js` (11): rutas públicas sin sesión, con usuario, con token caducado e inválido; recomendaciones y vistos recientemente; precios, descuentos y existencias intactos; orden/filtros internos y operadores rechazados; panel de administración ve los campos, la ruta privada rechaza sin sesión o a un cliente, la ficha con administrador los ve y un PUT solo de nombre/precio los conserva.
+- Comprobado: `(cd client && nice -n 19 npm run build)` en verde y `(cd server && nice -n 19 npm test)` con 16 suites y 160 pruebas en verde. Prueba manual apuntada en `docs/planificacion/TAREAS.md` (T-49).
+
 ## 2026-12-26 (sin emojis: iconos en la web y textos sin emoji en avisos, correos y factura)
 
 - Feature #60: fuera los emojis visibles de la web, incluidos ✓ y ⚠. En `Footer`, `AboutUs`, `ProductReviews`, `RecommendedProducts`, `UserDashboard` y `OrderConfirmation` se cambian por iconos de `react-icons/fa` (el juego que ya usaban el pie y contacto), decorativos con `aria-hidden` y `flex-shrink-0` para que no se encojan ni se desalineen en móvil; `RecommendedProducts` mantiene el título sin el ✨ de por defecto.

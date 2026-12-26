@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Product = require('../models/Product');
 const Category = require('../models/Category');
@@ -161,6 +162,27 @@ router.get('/products', auth, adminAuth, async (req, res) => {
     } catch (error) {
         console.error('Error al obtener productos del panel:', error);
         res.status(500).json({ error: 'No se pudieron cargar los productos' });
+    }
+});
+
+// @route   GET api/admin/products/:id
+// @desc    Obtener un producto completo para el panel de administración
+// @access  Private Admin
+router.get('/products/:id', auth, adminAuth, async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(404).json({ error: 'Producto no encontrado' });
+        }
+
+        const product = await Product.findById(req.params.id).populate('category');
+        if (!product) {
+            return res.status(404).json({ error: 'Producto no encontrado' });
+        }
+
+        res.json(applyProductPricing(product));
+    } catch (error) {
+        console.error('Error al obtener producto del panel:', error);
+        res.status(500).json({ error: 'No se pudo cargar el producto' });
     }
 });
 
