@@ -86,6 +86,22 @@ const returnSchema = new mongoose.Schema({
         default: 'pendiente'
     },
     refundedAt: Date,
+    // Si el aparato devuelto se puede volver a vender: solo entonces se repone.
+    restock: {
+        type: Boolean,
+        default: false
+    },
+    restockedAt: Date,
+    stripeRefundId: String,
+    // Reclamo atómico del reembolso de esta devolución.
+    refundClaimedAt: {
+        type: Date,
+        select: false
+    },
+    refundClaimToken: {
+        type: String,
+        select: false
+    },
     // Información de envío de devolución
     returnShipping: {
         carrier: String,        // Transportista

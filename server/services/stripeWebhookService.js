@@ -1,10 +1,18 @@
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
+const Refund = require('../models/Refund');
 const { fulfillPaidOrder } = require('./orderFulfillmentService');
 const {
     releaseOrderReservation,
     markOrderReservationReleased
 } = require('./reservationService');
+const {
+    recordRefund,
+    getCommittedRefundState,
+    createStripeRefundForOrder,
+    finalizeOrderCancellation,
+    processStripeRefundEvent
+} = require('./refundService');
 
 const PAID_EVENTS = new Set([
     'checkout.session.completed',
@@ -14,6 +22,13 @@ const PAID_EVENTS = new Set([
 const FAILED_EVENTS = new Set([
     'checkout.session.expired',
     'checkout.session.async_payment_failed'
+]);
+
+const REFUND_EVENTS = new Set([
+    'refund.created',
+    'refund.updated',
+    'refund.failed',
+    'charge.refund.updated'
 ]);
 
 const markCheckoutOrderNotPaid = async (sessionId, eventType) => {
@@ -34,6 +49,32 @@ const processStripeEvent = async (event) => {
     if (!event || typeof event !== 'object' || !event.type || !event.data || !event.data.object) {
         console.error('Aviso de Stripe sin formato válido');
         return { handled: false, reason: 'invalid_event' };
+    }
+
+    if (REFUND_EVENTS.has(event.type)) {
+        await processStripeRefundEvent(event.data.object, event.type);
+        return { handled: true, refund: true };
+    }
+
+    if (event.type === 'charge.refunded') {
+        const charge = event.data.object;
+        const embedded = charge && charge.refunds
+            ? (Array.isArray(charge.refunds) ? charge.refunds : charge.refunds.data)
+            : null;
+        if (Array.isArray(embedded) && embedded.length > 0) {
+            for (const refund of embedded) {
+                await processStripeRefundEvent(
+                    {
+                        ...refund,
+                        ...(refund.payment_intent || !charge.payment_intent
+                            ? {}
+                            : { payment_intent: charge.payment_intent })
+                    },
+                    event.type
+                );
+            }
+        }
+        return { handled: true, refund: true };
     }
 
     const session = event.data.object;
@@ -103,6 +144,63 @@ const processStripeEvent = async (event) => {
         : (session.payment_intent && typeof session.payment_intent.id === 'string'
             ? session.payment_intent.id
             : null);
+
+    // Pedido ya cancelado: no se reactiva ni se finaliza; el cobro que llegue tarde se reembolsa.
+    if (order.orderStatus === 'cancelado') {
+        const cancelledPaymentUpdate = {
+            paymentStatus: 'pagado',
+            ...(order.paidAt ? {} : { paidAt: new Date() })
+        };
+        if (paymentIntentId) cancelledPaymentUpdate.stripePaymentIntentId = paymentIntentId;
+
+        await Order.findOneAndUpdate(
+            { _id: order._id, paymentStatus: { $ne: 'pagado' } },
+            { $set: cancelledPaymentUpdate },
+            { new: true }
+        );
+
+        const cancelledOrder = await Order.findById(order._id);
+        if (!cancelledOrder) {
+            return { handled: true, paid: false, reason: 'order_not_found' };
+        }
+
+        const state = await getCommittedRefundState(cancelledOrder._id);
+        if (state.pendingCount > 0) {
+            return { handled: true, paid: false, reason: 'refund_pending' };
+        }
+
+        const totalPaidCents = Math.max(0, Math.round(Number(cancelledOrder.totalPrice) * 100) || 0);
+        const remainingCents = Math.max(0, totalPaidCents - state.committedCents);
+        if (remainingCents > 0 && cancelledOrder.stripePaymentIntentId) {
+            const failedCount = await Refund.countDocuments({
+                order: cancelledOrder._id,
+                purpose: 'order_cancel',
+                status: { $in: ['failed', 'canceled'] }
+            });
+            const result = await createStripeRefundForOrder({
+                order: cancelledOrder,
+                amountCents: remainingCents,
+                purpose: 'order_cancel',
+                idempotencyKey: `cancelled-order-payment-refund-${cancelledOrder._id}-${failedCount}`
+            });
+            await recordRefund({
+                refundId: result.refundId,
+                orderId: cancelledOrder._id,
+                amountCents: result.amountCents,
+                status: result.status,
+                purpose: 'order_cancel',
+                paymentIntentId: cancelledOrder.stripePaymentIntentId
+            });
+            if (result.status === 'failed' || result.status === 'canceled') {
+                throw new Error('No se ha podido reembolsar el pedido cancelado');
+            }
+            if (result.status === 'succeeded') {
+                await finalizeOrderCancellation(cancelledOrder._id);
+            }
+        }
+
+        return { handled: true, paid: false, reason: 'cancelled_order_refunded' };
+    }
 
     const paymentUpdate = {
         paymentStatus: 'pagado',

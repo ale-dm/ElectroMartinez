@@ -144,7 +144,7 @@ describe('Devoluciones: cantidades, importes y estados (#29)', () => {
         await mongoose.disconnect();
     });
 
-    test('crea la devolución con el importe proporcional al descontar el cupón y sin sumar el envío', async () => {
+    test('crea la devolución con el importe proporcional al descontar el cupón y suma el envío si es el pedido entero', async () => {
         const product = new mongoose.Types.ObjectId();
         const orderWithCoupon = await createOrder({
             items: [{ product, name: 'Nevera', quantity: 2, price: 60 }],
@@ -174,7 +174,7 @@ describe('Devoluciones: cantidades, importes y estados (#29)', () => {
             reason: 'no_lo_quiero'
         }).expect(201);
 
-        expect(responseShipping.body.return.refundAmount).toBe(100);
+        expect(responseShipping.body.return.refundAmount).toBe(110);
     });
 
     test('rechaza cantidades inválidas, listas vacías, ids inválidos y productos que no están en el pedido', async () => {
@@ -627,7 +627,9 @@ describe('Devoluciones: cantidades, importes y estados (#29)', () => {
         expect(JSON.stringify(postResponse.body)).not.toContain('secreto');
 
         const existing = await makeReturn({ order });
-        jest.spyOn(Return.prototype, 'save').mockRejectedValueOnce(new Error('detalle interno secreto'));
+        jest.spyOn(Return, 'findOneAndUpdate').mockImplementationOnce(() => {
+            throw new Error('detalle interno secreto');
+        });
         const putResponse = await putStatus(existing._id, { status: 'aprobada' }).expect(500);
         expect(putResponse.body).toEqual({ message: 'Error del servidor' });
         expect(JSON.stringify(putResponse.body)).not.toContain('secreto');

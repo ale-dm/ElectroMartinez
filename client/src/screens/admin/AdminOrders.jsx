@@ -78,16 +78,23 @@ const AdminOrders = () => {
                     'x-auth-token': localStorage.getItem('token')
                 }
             };
-            await axios.put(
+            const res = await axios.put(
                 `${URLDevelopment}/api/order/${orderId}/status`,
                 { orderStatus: newStatus },
                 config
             );
-            toast.success('Estado actualizado correctamente');
+            const warning = res.data?.warning;
+            if (res.data?.refundPending) {
+                toast.info(warning || 'El reembolso está pendiente de confirmación en Stripe');
+            } else if (warning) {
+                toast.warning(warning);
+            } else {
+                toast.success('Estado actualizado correctamente');
+            }
             await fetchOrders();
         } catch (err) {
             console.error('Error al actualizar estado:', err);
-            toast.error('Error al actualizar estado');
+            toast.error(err.response?.data?.msg || 'Error al actualizar estado');
         }
     }, [fetchOrders]);
 
@@ -217,6 +224,30 @@ const AdminOrders = () => {
             sortingFn: sortingFns.text,
             cell: ({ row }) => {
                 const order = row.original;
+                const statusLabels = {
+                    pendiente: 'Pendiente',
+                    confirmado: 'Confirmado',
+                    procesando: 'Procesando',
+                    enviado: 'Enviado',
+                    entregado: 'Entregado',
+                    cancelado: 'Cancelado'
+                };
+                if (order?.orderStatus === 'cancelado' || order?.refundPending || order?.refundInProgress) {
+                    return (
+                        <div>
+                            <span className='text-sm font-semibold text-secondary'>
+                                {statusLabels[order?.orderStatus] || order?.orderStatus || 'Pendiente'}
+                            </span>
+                            <p className='text-xs text-gray-500'>
+                                {order?.orderStatus === 'cancelado'
+                                    ? 'No se puede reactivar'
+                                    : (order?.refundPending
+                                        ? 'Reembolso pendiente en Stripe'
+                                        : 'Operación en curso')}
+                            </p>
+                        </div>
+                    );
+                }
                 return (
                     <select
                         value={order?.orderStatus || 'pendiente'}

@@ -18,6 +18,23 @@ const {
     calculateRefundLimit,
     normalizeRefundAmountCents
 } = require('../services/returnService');
+const { fromCents } = require('../services/pricingService');
+const stripeService = require('../services/stripeService');
+const {
+    RefundError,
+    STALE_CLAIM_MS,
+    newClaimToken,
+    claimReturnOperation,
+    releaseReturnOperation,
+    claimOrderOperation,
+    releaseOrderOperation,
+    recordRefund,
+    getExternalCommittedRefundCents,
+    createStripeRefundForOrder,
+    finalizeReturnRefund,
+    restockReturnItems
+} = require('../services/refundService');
+const Refund = require('../models/Refund');
 
 const RETURN_REASONS = ['defectuoso', 'no_funciona', 'diferente_al_pedido', 'danado_en_envio', 'no_lo_quiero', 'otro'];
 
@@ -30,8 +47,28 @@ const orderItemProductId = (product) => {
     return String(product);
 };
 
+const claimAvailableFilter = () => ({
+    $or: [
+        { refundClaimedAt: { $exists: false } },
+        { refundClaimedAt: null },
+        { refundClaimedAt: { $lt: new Date(Date.now() - STALE_CLAIM_MS) } }
+    ]
+});
+
+const hasStripeCharge = (order) => Boolean(
+    order &&
+    order.paymentFlow === 'stripe_checkout' &&
+    order.paymentStatus === 'pagado' &&
+    typeof order.stripePaymentIntentId === 'string' &&
+    order.stripePaymentIntentId.trim()
+);
+
+const isReturnErrorLike = (error) => (
+    error instanceof ReturnError || error instanceof RefundError
+);
+
 const handleRouteError = (res, error, logMessage) => {
-    if (error instanceof ReturnError) {
+    if (isReturnErrorLike(error)) {
         return res.status(error.status).json({
             message: error.message,
             ...(error.code ? { code: error.code } : {})
@@ -39,6 +76,26 @@ const handleRouteError = (res, error, logMessage) => {
     }
     console.error(logMessage, error);
     return res.status(500).json({ message: 'Error del servidor' });
+};
+
+const refundCapMessage = (capAmount) => (
+    `El importe de reembolso no puede superar ${capAmount.toFixed(2)} €`
+);
+
+const sendReturnStatusEmail = async (returnRequest, status, additionalInfo = {}) => {
+    try {
+        if (!returnRequest || !returnRequest.user || !returnRequest.user.email) return;
+        const emailTemplate = returnStatusEmail(
+            returnRequest.user.name,
+            returnRequest.user.email,
+            returnRequest.returnNumber,
+            status,
+            additionalInfo
+        );
+        await sendEmail(emailTemplate);
+    } catch (emailError) {
+        console.error('Error enviando email de actualización:', emailError);
+    }
 };
 
 // @route   POST /api/returns
@@ -129,10 +186,12 @@ router.post('/', auth, async (req, res) => {
 
         // Calcular el importe máximo reembolsable (lo pagado por estas unidades,
         // con el cupón repartido en proporción y descontando reembolsos anteriores)
+        const externalRefundedCents = await getExternalCommittedRefundCents(orderId);
         const limit = calculateRefundLimit({
             order,
             previousReturns: orderReturns,
-            items: returnItems
+            items: returnItems,
+            externalRefundedCents
         });
 
         // Crear la devolución
@@ -299,16 +358,389 @@ router.get('/admin/all', [auth, adminAuth], async (req, res) => {
     }
 });
 
+const fetchReturnForResponse = (id) => Return.findById(id)
+    .populate('user', 'name email')
+    .populate('order', 'orderNumber totalPrice');
+
+const handleRefundReturn = async ({
+    returnRequest,
+    order,
+    oldStatus,
+    refundCents,
+    restock,
+    adminNotes,
+    adminId,
+    res
+}) => {
+    const returnId = returnRequest._id;
+    const returnToken = newClaimToken();
+    const claimedReturn = await claimReturnOperation(returnId, returnToken, oldStatus);
+    if (!claimedReturn) {
+        const fresh = await Return.findById(returnId).select('status refundStatus');
+        if (!fresh) {
+            return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
+        if (fresh.status !== oldStatus) {
+            throw new ReturnError(
+                'No se puede cambiar la devolución a ese estado',
+                400,
+                'INVALID_TRANSITION'
+            );
+        }
+        throw new ReturnError(
+            'La devolución se está procesando. Inténtalo de nuevo.',
+            409,
+            'RETURN_IN_PROGRESS'
+        );
+    }
+
+    const orderToken = newClaimToken();
+    const claimedOrder = await claimOrderOperation(order._id, orderToken);
+    if (!claimedOrder) {
+        await releaseReturnOperation(returnId, returnToken);
+        throw new ReturnError(
+            'Hay otra operación en curso para el pedido. Inténtalo de nuevo.',
+            409,
+            'ORDER_IN_PROGRESS'
+        );
+    }
+
+    try {
+        const freshOrder = await Order.findById(order._id);
+        if (!freshOrder) {
+            throw new ReturnError('Pedido no encontrado', 404, 'ORDER_NOT_FOUND');
+        }
+
+        const otherReturns = await Return.find({
+            order: order._id,
+            _id: { $ne: returnId }
+        });
+        const externalRefundedCents = await getExternalCommittedRefundCents(order._id);
+        const limit = calculateRefundLimit({
+            order: freshOrder,
+            previousReturns: otherReturns,
+            items: returnRequest.items,
+            externalRefundedCents
+        });
+        if (refundCents > limit.capCents) {
+            throw new ReturnError(
+                refundCapMessage(limit.capAmount),
+                400,
+                'REFUND_AMOUNT_EXCEEDS_CAP'
+            );
+        }
+
+        const now = new Date();
+        const baseSet = {
+            refundAmount: fromCents(refundCents),
+            restock,
+            ...(adminNotes ? { adminNotes } : {})
+        };
+        const historyPush = {
+            statusHistory: {
+                status: 'reembolsada',
+                changedBy: adminId,
+                changedAt: now
+            }
+        };
+
+        if (!hasStripeCharge(freshOrder)) {
+            const updated = await Return.findOneAndUpdate(
+                { _id: returnId, status: oldStatus, refundClaimToken: returnToken },
+                {
+                    $set: {
+                        ...baseSet,
+                        status: 'reembolsada',
+                        refundStatus: 'completado',
+                        refundedAt: now,
+                        completedAt: now
+                    },
+                    $unset: { refundClaimedAt: 1, refundClaimToken: 1 },
+                    $push: historyPush
+                },
+                { new: true }
+            );
+            if (!updated) {
+                throw new ReturnError(
+                    'No se ha podido actualizar la devolución. Inténtalo de nuevo.',
+                    409,
+                    'RETURN_IN_PROGRESS'
+                );
+            }
+            if (updated.restock) {
+                await restockReturnItems(updated);
+            }
+            if (refundCents > 0) {
+                await recordRefund({
+                    refundId: `manual-return-${returnId}`,
+                    orderId: freshOrder._id,
+                    returnId,
+                    amountCents: refundCents,
+                    status: 'succeeded',
+                    purpose: 'return'
+                });
+            }
+            const populated = await fetchReturnForResponse(returnId);
+            await sendReturnStatusEmail(populated, 'reembolsada', {
+                refundAmount: populated.refundAmount,
+                refundMethod: populated.refundMethod
+            });
+            const warning = 'Este pedido no tiene cobro en Stripe. La devolución se ha cerrado sin reembolso automático: devuelve el dinero a mano.';
+            return res.json({
+                success: true,
+                message: 'Estado actualizado a reembolsada. El pedido no tiene cobro en Stripe: el reembolso se hace a mano.',
+                manualRefund: true,
+                warning,
+                return: populated
+            });
+        }
+
+        if (refundCents === 0) {
+            const updated = await Return.findOneAndUpdate(
+                { _id: returnId, status: oldStatus, refundClaimToken: returnToken },
+                {
+                    $set: {
+                        ...baseSet,
+                        status: 'reembolsada',
+                        refundStatus: 'completado',
+                        refundedAt: now,
+                        completedAt: now
+                    },
+                    $unset: { refundClaimedAt: 1, refundClaimToken: 1 },
+                    $push: historyPush
+                },
+                { new: true }
+            );
+            if (!updated) {
+                throw new ReturnError(
+                    'No se ha podido actualizar la devolución. Inténtalo de nuevo.',
+                    409,
+                    'RETURN_IN_PROGRESS'
+                );
+            }
+            if (updated.restock) {
+                await restockReturnItems(updated);
+            }
+            const populated = await fetchReturnForResponse(returnId);
+            await sendReturnStatusEmail(populated, 'reembolsada', {
+                refundAmount: populated.refundAmount,
+                refundMethod: populated.refundMethod
+            });
+            return res.json({
+                success: true,
+                message: 'Estado actualizado a reembolsada',
+                return: populated
+            });
+        }
+
+        // Un reintento tras caer el proceso no vuelve a llamar a Stripe si este reembolso ya existe.
+        const existingRefund = await Refund.findOne({
+            order: freshOrder._id,
+            return: returnId,
+            purpose: 'return',
+            status: { $in: ['succeeded', 'pending'] }
+        }).sort({ createdAt: -1 });
+
+        if (existingRefund) {
+            if (existingRefund.status === 'succeeded') {
+                await Return.updateOne(
+                    { _id: returnId, refundClaimToken: returnToken },
+                    {
+                        $set: {
+                            ...baseSet,
+                            stripeRefundId: existingRefund.refundId
+                        }
+                    }
+                );
+                await finalizeReturnRefund(returnId, {
+                    sendEmail: true,
+                    refundId: existingRefund.refundId
+                });
+                const updated = await fetchReturnForResponse(returnId);
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: updated
+                });
+            }
+
+            await Return.updateOne(
+                { _id: returnId, refundClaimToken: returnToken },
+                {
+                    $set: {
+                        ...baseSet,
+                        stripeRefundId: existingRefund.refundId
+                    }
+                }
+            );
+            await Return.updateOne(
+                {
+                    _id: returnId,
+                    refundClaimToken: returnToken,
+                    status: { $ne: 'reembolsada' }
+                },
+                { $set: { refundStatus: 'procesando' } }
+            );
+            let updated = await fetchReturnForResponse(returnId);
+            if (updated && updated.status === 'reembolsada') {
+                await finalizeReturnRefund(returnId, {
+                    sendEmail: true,
+                    refundId: existingRefund.refundId
+                });
+                updated = await fetchReturnForResponse(returnId);
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: updated
+                });
+            }
+            return res.json({
+                success: true,
+                refundPending: true,
+                message: 'El reembolso está pendiente de confirmación en Stripe.',
+                return: updated
+            });
+        }
+
+        await Return.updateOne(
+            { _id: returnId, refundClaimToken: returnToken },
+            { $set: { ...baseSet } }
+        );
+        await Return.updateOne(
+            {
+                _id: returnId,
+                refundClaimToken: returnToken,
+                status: { $ne: 'reembolsada' }
+            },
+            { $set: { refundStatus: 'procesando' } }
+        );
+
+        const failedCount = await Refund.countDocuments({
+            order: freshOrder._id,
+            return: returnId,
+            purpose: 'return',
+            status: { $in: ['failed', 'canceled'] }
+        });
+        const idempotencyKey = `return-refund-${returnId}-${failedCount}`;
+
+        let result;
+        try {
+            result = await createStripeRefundForOrder({
+                order: freshOrder,
+                amountCents: refundCents,
+                purpose: 'return',
+                returnId,
+                idempotencyKey
+            });
+        } catch (error) {
+            await Return.updateOne(
+                {
+                    _id: returnId,
+                    refundClaimToken: returnToken,
+                    status: { $ne: 'reembolsada' }
+                },
+                { $set: { refundStatus: 'fallido' } }
+            );
+            if (error instanceof stripeService.StripeConfigError) {
+                throw new ReturnError(error.message, 503, error.code);
+            }
+            if (error instanceof RefundError) {
+                throw error;
+            }
+            throw new ReturnError(
+                'No se ha podido completar el reembolso. No se ha cambiado nada.',
+                502,
+                'REFUND_FAILED'
+            );
+        }
+
+        await recordRefund({
+            refundId: result.refundId,
+            orderId: freshOrder._id,
+            returnId,
+            amountCents: result.amountCents,
+            status: result.status,
+            purpose: 'return',
+            paymentIntentId: freshOrder.stripePaymentIntentId
+        });
+
+        const nextRefundStatus = result.status === 'failed' || result.status === 'canceled'
+            ? 'fallido'
+            : 'procesando';
+        await Return.updateOne(
+            { _id: returnId, refundClaimToken: returnToken },
+            { $set: { stripeRefundId: result.refundId } }
+        );
+        await Return.updateOne(
+            {
+                _id: returnId,
+                refundClaimToken: returnToken,
+                status: { $ne: 'reembolsada' }
+            },
+            { $set: { refundStatus: nextRefundStatus } }
+        );
+        const afterRecord = await fetchReturnForResponse(returnId);
+
+        if (result.status === 'failed' || result.status === 'canceled') {
+            if (afterRecord && afterRecord.status === 'reembolsada') {
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: afterRecord
+                });
+            }
+            throw new ReturnError(
+                'No se ha podido completar el reembolso. No se ha cambiado nada.',
+                502,
+                'REFUND_FAILED'
+            );
+        }
+
+        if (result.status === 'pending') {
+            if (afterRecord && afterRecord.status === 'reembolsada') {
+                return res.json({
+                    success: true,
+                    message: 'Estado actualizado a reembolsada',
+                    return: afterRecord
+                });
+            }
+            return res.json({
+                success: true,
+                refundPending: true,
+                message: 'El reembolso está pendiente de confirmación en Stripe.',
+                return: afterRecord
+            });
+        }
+
+        await finalizeReturnRefund(returnId, { sendEmail: true, refundId: result.refundId });
+        const updated = await fetchReturnForResponse(returnId);
+        return res.json({
+            success: true,
+            message: 'Estado actualizado a reembolsada',
+            return: updated
+        });
+    } finally {
+        await releaseReturnOperation(returnId, returnToken);
+        await releaseOrderOperation(order._id, orderToken);
+    }
+};
+
 // @route   PUT /api/returns/admin/:id/status
 // @desc    Actualizar estado de devolución (Admin)
 // @access  Admin
 router.put('/admin/:id/status', [auth, adminAuth], async (req, res) => {
     try {
         const body = req.body || {};
-        const { status, adminNotes, refundAmount, rejectReason } = body;
+        const { status, adminNotes, refundAmount, rejectReason, restock } = body;
 
         if (!isValidId(req.params.id)) {
             return res.status(404).json({ message: 'Devolución no encontrada' });
+        }
+        if (!isReturnStatus(status)) {
+            return res.status(400).json({ message: 'Estado de devolución no válido' });
+        }
+        if (restock !== undefined && typeof restock !== 'boolean') {
+            return res.status(400).json({ message: 'El valor de reposición de existencias no es válido' });
         }
 
         const returnRequest = await Return.findById(req.params.id)
@@ -320,9 +752,6 @@ router.put('/admin/:id/status', [auth, adminAuth], async (req, res) => {
         }
 
         const oldStatus = returnRequest.status || 'pendiente';
-        if (!isReturnStatus(status)) {
-            return res.status(400).json({ message: 'Estado de devolución no válido' });
-        }
         assertTransition(oldStatus, status);
 
         const orderId = returnRequest.order && returnRequest.order._id
@@ -337,96 +766,148 @@ router.put('/admin/:id/status', [auth, adminAuth], async (req, res) => {
             order: orderId,
             _id: { $ne: returnRequest._id }
         });
+        const externalRefundedCents = await getExternalCommittedRefundCents(orderId);
         const limit = calculateRefundLimit({
             order,
             previousReturns: otherReturns,
-            items: returnRequest.items
+            items: returnRequest.items,
+            externalRefundedCents
         });
 
         const hasRefundAmount = Object.prototype.hasOwnProperty.call(body, 'refundAmount')
             && refundAmount !== undefined
             && refundAmount !== null;
+
+        let newRefundCents = null;
         if (hasRefundAmount) {
             const cents = normalizeRefundAmountCents(refundAmount);
             if (cents > limit.capCents) {
                 throw new ReturnError(
-                    `El importe de reembolso no puede superar ${limit.capAmount.toFixed(2)} €`,
+                    refundCapMessage(limit.capAmount),
                     400,
                     'REFUND_AMOUNT_EXCEEDS_CAP'
                 );
             }
-            returnRequest.refundAmount = cents / 100;
+            newRefundCents = cents;
         }
 
+        const chosenRestock = restock !== undefined
+            ? restock
+            : Boolean(returnRequest.restock);
+
         if (status === 'reembolsada') {
-            const currentAmount = returnRequest.refundAmount === undefined || returnRequest.refundAmount === null
-                ? 0
-                : returnRequest.refundAmount;
-            const currentCents = normalizeRefundAmountCents(Number(currentAmount));
+            const currentCents = newRefundCents !== null
+                ? newRefundCents
+                : normalizeRefundAmountCents(
+                    returnRequest.refundAmount === undefined || returnRequest.refundAmount === null
+                        ? 0
+                        : Number(returnRequest.refundAmount)
+                );
             if (currentCents > limit.capCents) {
                 throw new ReturnError(
-                    `El importe de reembolso no puede superar ${limit.capAmount.toFixed(2)} €`,
+                    refundCapMessage(limit.capAmount),
                     400,
                     'REFUND_AMOUNT_EXCEEDS_CAP'
                 );
             }
+            return await handleRefundReturn({
+                returnRequest,
+                order,
+                oldStatus,
+                refundCents: currentCents,
+                restock: chosenRestock,
+                adminNotes,
+                adminId: req.user.id,
+                res
+            });
         }
 
-        returnRequest.status = status;
-
-        if (adminNotes) returnRequest.adminNotes = adminNotes;
-        if (rejectReason) returnRequest.rejectReason = rejectReason;
-
-        // Acciones según el nuevo estado
-        if (status === 'aprobada') {
-            returnRequest.approvedAt = new Date();
-            returnRequest.approvedBy = req.user.id;
-        }
-
-        if (status === 'recibida') {
-            returnRequest.returnShipping = {
-                ...returnRequest.returnShipping,
-                receivedAt: new Date()
-            };
-        }
-
-        if (status === 'reembolsada') {
-            returnRequest.refundStatus = 'completado';
-            returnRequest.refundedAt = new Date();
-        }
-
-        if (status === 'rechazada') {
-            returnRequest.rejectedAt = new Date();
-            returnRequest.rejectedBy = req.user.id;
-        }
-
-        await returnRequest.save();
-
-        // Enviar email de notificación
-        try {
-            const additionalInfo = {
-                refundAmount: returnRequest.refundAmount,
-                refundMethod: returnRequest.refundMethod,
-                rejectReason: rejectReason,
-                returnLabel: status === 'aprobada'
-            };
-
-            const emailTemplate = returnStatusEmail(
-                returnRequest.user.name,
-                returnRequest.user.email,
-                returnRequest.returnNumber,
-                status,
-                additionalInfo
+        const pendingRefund = await Refund.exists({
+            return: returnRequest._id,
+            status: 'pending'
+        });
+        if (pendingRefund || returnRequest.refundStatus === 'procesando') {
+            throw new ReturnError(
+                'Hay un reembolso pendiente de confirmar en Stripe. Inténtalo cuando termine.',
+                409,
+                'REFUND_PENDING'
             );
-            await sendEmail(emailTemplate);
-        } catch (emailError) {
-            console.error('Error enviando email de actualización:', emailError);
         }
+
+        const now = new Date();
+        const setFields = {};
+        if (adminNotes) setFields.adminNotes = adminNotes;
+        if (rejectReason) setFields.rejectReason = rejectReason;
+        if (restock !== undefined) setFields.restock = restock;
+        if (newRefundCents !== null) setFields.refundAmount = fromCents(newRefundCents);
+
+        if (status === 'aprobada') {
+            setFields.approvedAt = now;
+            setFields.approvedBy = req.user.id;
+        }
+        if (status === 'recibida') {
+            setFields['returnShipping.receivedAt'] = now;
+        }
+        if (status === 'rechazada') {
+            setFields.rejectedAt = now;
+            setFields.rejectedBy = req.user.id;
+        }
+        if (status === 'rechazada' || status === 'cancelada') {
+            setFields.completedAt = now;
+        }
+
+        const updated = await Return.findOneAndUpdate(
+            {
+                _id: returnRequest._id,
+                status: oldStatus,
+                refundStatus: { $ne: 'procesando' },
+                ...claimAvailableFilter()
+            },
+            {
+                $set: { ...setFields, status },
+                $push: {
+                    statusHistory: {
+                        status,
+                        changedBy: req.user.id,
+                        changedAt: now
+                    }
+                }
+            },
+            { new: true }
+        )
+            .populate('user', 'name email')
+            .populate('order', 'orderNumber totalPrice');
+
+        if (!updated) {
+            const fresh = await Return.findById(returnRequest._id).select('status refundStatus');
+            if (!fresh) {
+                return res.status(404).json({ message: 'Devolución no encontrada' });
+            }
+            if (fresh.status !== oldStatus) {
+                throw new ReturnError(
+                    'No se puede cambiar la devolución a ese estado',
+                    400,
+                    'INVALID_TRANSITION'
+                );
+            }
+            throw new ReturnError(
+                'La devolución se está procesando. Inténtalo de nuevo.',
+                409,
+                'RETURN_IN_PROGRESS'
+            );
+        }
+
+        await sendReturnStatusEmail(updated, status, {
+            refundAmount: updated.refundAmount,
+            refundMethod: updated.refundMethod,
+            rejectReason,
+            returnLabel: status === 'aprobada'
+        });
 
         res.json({
             success: true,
             message: `Estado actualizado a ${status}`,
-            return: returnRequest
+            return: updated
         });
 
     } catch (error) {
@@ -458,21 +939,46 @@ router.put('/admin/:id/inspection', [auth, adminAuth], async (req, res) => {
             });
         }
 
-        returnRequest.inspection = {
-            inspectedBy: req.user.id,
-            inspectedAt: new Date(),
-            condition,
-            notes,
-            images: images || []
-        };
+        const now = new Date();
+        const updated = await Return.findOneAndUpdate(
+            {
+                _id: returnRequest._id,
+                status: currentStatus,
+                refundStatus: { $ne: 'procesando' },
+                ...claimAvailableFilter()
+            },
+            {
+                $set: {
+                    status: 'inspeccion',
+                    inspection: {
+                        inspectedBy: req.user.id,
+                        inspectedAt: now,
+                        condition,
+                        notes,
+                        images: images || []
+                    }
+                },
+                $push: {
+                    statusHistory: {
+                        status: 'inspeccion',
+                        changedBy: req.user.id,
+                        changedAt: now
+                    }
+                }
+            },
+            { new: true }
+        );
 
-        returnRequest.status = 'inspeccion';
-        await returnRequest.save();
+        if (!updated) {
+            return res.status(400).json({
+                message: 'Solo se puede pasar a inspección una devolución recibida'
+            });
+        }
 
         res.json({
             success: true,
             message: 'Inspección registrada',
-            return: returnRequest
+            return: updated
         });
 
     } catch (error) {
@@ -508,8 +1014,31 @@ router.delete('/:id', auth, async (req, res) => {
             });
         }
 
-        returnRequest.status = 'cancelada';
-        await returnRequest.save();
+        const updated = await Return.findOneAndUpdate(
+            {
+                _id: returnRequest._id,
+                status: 'pendiente',
+                refundStatus: { $ne: 'procesando' },
+                ...claimAvailableFilter()
+            },
+            {
+                $set: { status: 'cancelada', completedAt: new Date() },
+                $push: {
+                    statusHistory: {
+                        status: 'cancelada',
+                        changedBy: req.user.id,
+                        changedAt: new Date()
+                    }
+                }
+            },
+            { new: true }
+        );
+
+        if (!updated) {
+            return res.status(400).json({
+                message: 'Solo se pueden cancelar devoluciones pendientes'
+            });
+        }
 
         res.json({
             success: true,

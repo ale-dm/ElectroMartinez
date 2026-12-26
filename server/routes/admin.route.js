@@ -24,6 +24,29 @@ const salesMatch = (extra = {}) => ({
     ...extra
 });
 
+// Ingresos netos: lo cobrado menos lo reembolsado (nunca negativo).
+const netRevenueExpression = {
+    $let: {
+        vars: {
+            net: { $subtract: ['$totalPrice', { $ifNull: ['$refundedAmount', 0] }] }
+        },
+        in: { $cond: [{ $gt: ['$$net', 0] }, '$$net', 0] }
+    }
+};
+
+const netItemRevenueExpression = {
+    $multiply: [
+        { $multiply: ['$items.price', '$items.quantity'] },
+        {
+            $cond: [
+                { $gt: ['$grossTotal', 0] },
+                { $divide: ['$netRevenue', '$grossTotal'] },
+                0
+            ]
+        }
+    ]
+};
+
 // @route   GET api/admin/stats
 // @desc    Get admin dashboard statistics
 // @access  Private Admin
@@ -157,12 +180,18 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
                 $match: salesMatch({ createdAt: { $gte: startDate } })
             },
             {
+                $addFields: {
+                    netRevenue: netRevenueExpression
+                }
+            },
+            { $match: { netRevenue: { $gt: 0 } } },
+            {
                 $group: {
                     _id: {
                         $dateToString: { format: "%Y-%m-%d", date: "$createdAt" }
                     },
                     count: { $sum: 1 },
-                    revenue: { $sum: "$totalPrice" }
+                    revenue: { $sum: "$netRevenue" }
                 }
             },
             { $sort: { _id: 1 } }
@@ -173,13 +202,20 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
             {
                 $match: salesMatch({ createdAt: { $gte: startDate } })
             },
+            {
+                $addFields: {
+                    grossTotal: { $ifNull: ['$totalPrice', 0] },
+                    netRevenue: netRevenueExpression
+                }
+            },
+            { $match: { netRevenue: { $gt: 0 } } },
             { $unwind: "$items" },
             {
                 $group: {
                     _id: "$items.product",
                     name: { $first: "$items.name" },
                     quantity: { $sum: "$items.quantity" },
-                    revenue: { $sum: { $multiply: ["$items.price", "$items.quantity"] } }
+                    revenue: { $sum: netItemRevenueExpression }
                 }
             },
             { $sort: { quantity: -1 } },
@@ -191,6 +227,13 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
             {
                 $match: salesMatch({ createdAt: { $gte: startDate } })
             },
+            {
+                $addFields: {
+                    grossTotal: { $ifNull: ['$totalPrice', 0] },
+                    netRevenue: netRevenueExpression
+                }
+            },
+            { $match: { netRevenue: { $gt: 0 } } },
             { $unwind: "$items" },
             {
                 $lookup: {
@@ -214,7 +257,7 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
                 $group: {
                     _id: "$categoryInfo.name",
                     count: { $sum: "$items.quantity" },
-                    revenue: { $sum: { $multiply: ["$items.price", "$items.quantity"] } }
+                    revenue: { $sum: netItemRevenueExpression }
                 }
             },
             { $sort: { revenue: -1 } }
@@ -226,11 +269,17 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
                 $match: salesMatch({ createdAt: { $gte: startDate } })
             },
             {
+                $addFields: {
+                    netRevenue: netRevenueExpression
+                }
+            },
+            { $match: { netRevenue: { $gt: 0 } } },
+            {
                 $group: {
                     _id: null,
                     totalOrders: { $sum: 1 },
-                    totalRevenue: { $sum: "$totalPrice" },
-                    avgOrderValue: { $avg: "$totalPrice" }
+                    totalRevenue: { $sum: "$netRevenue" },
+                    avgOrderValue: { $avg: "$netRevenue" }
                 }
             }
         ]);
@@ -245,10 +294,16 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
                 $match: salesMatch({ createdAt: { $gte: currentMonthStart } })
             },
             {
+                $addFields: {
+                    netRevenue: netRevenueExpression
+                }
+            },
+            { $match: { netRevenue: { $gt: 0 } } },
+            {
                 $group: {
                     _id: null,
                     count: { $sum: 1 },
-                    revenue: { $sum: "$totalPrice" }
+                    revenue: { $sum: "$netRevenue" }
                 }
             }
         ]);
@@ -258,10 +313,16 @@ router.get('/sales-stats', auth, adminAuth, async (req, res) => {
                 $match: salesMatch({ createdAt: { $gte: lastMonthStart, $lte: lastMonthEnd } })
             },
             {
+                $addFields: {
+                    netRevenue: netRevenueExpression
+                }
+            },
+            { $match: { netRevenue: { $gt: 0 } } },
+            {
                 $group: {
                     _id: null,
                     count: { $sum: 1 },
-                    revenue: { $sum: "$totalPrice" }
+                    revenue: { $sum: "$netRevenue" }
                 }
             }
         ]);

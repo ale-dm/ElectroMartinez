@@ -115,6 +115,22 @@ const orderSchema = new mongoose.Schema({
     },
     stripePaymentIntentId: String,
     paidAt: Date,
+    // Total reembolsado (en euros) de los reembolsos confirmados por Stripe o hechos a mano.
+    refundedAmount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    cancelledAt: Date,
+    // Reclamo atómico para cancelar el pedido o reembolsar una devolución: evita operaciones a la vez.
+    refundClaimedAt: {
+        type: Date,
+        select: false
+    },
+    refundClaimToken: {
+        type: String,
+        select: false
+    },
     invoiceNumber: {
         type: String,
         unique: true,
