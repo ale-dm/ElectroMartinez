@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 import AdminSidebar from '../../components/admin/AdminSidebar';
+import { paymentMethodLabel } from '../../helpers/paymentMethodLabel';
 
 const AdminOrderDetail = () => {
     const { id } = useParams();
@@ -308,10 +309,8 @@ const AdminOrderDetail = () => {
                             {/* Método de pago */}
                             <div className='mb-6 p-4 bg-gray-50 rounded-lg'>
                                 <h3 className='font-semibold text-gray-700 mb-2'>Método de Pago</h3>
-                                <p className='text-sm capitalize'>
-                                    {order.paymentMethod === 'transferencia' && '🏦 Transferencia Bancaria'}
-                                    {order.paymentMethod === 'contrareembolso' && '💵 Contrareembolso'}
-                                    {order.paymentMethod === 'tarjeta' && '💳 Tarjeta de Crédito/Débito'}
+                                <p className='text-sm'>
+                                    {paymentMethodLabel(order.paymentMethod)}
                                 </p>
                                 {order.stripePaymentMethodId && (
                                     <p className='text-xs text-gray-500 mt-1'>

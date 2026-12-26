@@ -1,48 +1,47 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import { loadStripe } from '@stripe/stripe-js';
-import { Elements } from '@stripe/react-stripe-js';
-import { FaCcVisa, FaCcMastercard, FaApplePay, FaGooglePay, FaPaypal } from 'react-icons/fa';
-import { SiRevolut } from 'react-icons/si';
+import { EmbeddedCheckoutProvider, EmbeddedCheckout } from '@stripe/react-stripe-js';
 import Container from '../components/container/Container';
-import { selectCartItems, clearCart } from '../data/reducers/cart';
+import { selectCartItems } from '../data/reducers/cart';
 import { URLDevelopment } from '../helpers/URL';
 import { STRIPE_PUBLISHABLE_KEY } from '../config/stripe';
-import StripeCheckoutForm from '../components/StripeCheckoutForm';
 import useCartQuote from '../helpers/useCartQuote';
 
-// Inicializar Stripe
-const stripePromise = loadStripe(STRIPE_PUBLISHABLE_KEY);
+const PENDING_ORDER_STORAGE_KEY = 'pendingOrderToClear';
+const stripePromise = STRIPE_PUBLISHABLE_KEY ? loadStripe(STRIPE_PUBLISHABLE_KEY) : null;
+
+const emptyForm = {
+    fullName: '',
+    email: '',
+    phone: '',
+    address: '',
+    city: '',
+    postalCode: '',
+    country: 'España',
+    notes: ''
+};
 
 const Checkout = () => {
-    const dispatch = useDispatch();
     const navigate = useNavigate();
     const items = useSelector(selectCartItems);
     const isAuth = useSelector(state => state.auth.isAuthenticated);
-    const user = useSelector(state => state.auth.user);
+    const authLoading = useSelector(state => state.auth.loading);
 
-    const [loading, setLoading] = useState(false);
     const [couponCode, setCouponCode] = useState('');
     const [appliedCouponCode, setAppliedCouponCode] = useState('');
     const [validatingCoupon, setValidatingCoupon] = useState(false);
     const pendingCouponRef = useRef(null);
-    const [clientSecret, setClientSecret] = useState('');
-    const [intentAmountCents, setIntentAmountCents] = useState(null);
-    const [selectedPaymentType, setSelectedPaymentType] = useState(''); // 'card', 'paypal', 'revolut_pay', 'google_pay', 'apple_pay'
-    const [formData, setFormData] = useState({
-        fullName: user?.name || '',
-        email: user?.email || '',
-        phone: '',
-        address: '',
-        city: '',
-        postalCode: '',
-        country: 'España',
-        notes: '',
-        paymentMethod: 'stripe'
-    });
+    const [formData, setFormData] = useState(emptyForm);
+    const editedFieldsRef = useRef(new Set());
+    const [creatingSession, setCreatingSession] = useState(false);
+    const startingRef = useRef(false);
+    const [session, setSession] = useState(null);
+    const [sessionError, setSessionError] = useState('');
+    const paymentStartedRef = useRef(false);
 
     const { quote, loading: quoteLoading, error: quoteError, changes, retry } = useCartQuote(items, appliedCouponCode);
     const couponApplied = Boolean(quote?.coupon?.applied);
@@ -51,18 +50,22 @@ const Checkout = () => {
     const changedNames = [...new Set(changes.map((change) => change.name).filter(Boolean))];
     const total = quote?.totalPrice ?? 0;
     const belowStripeMinimum = Boolean(quote && quote.totalCents < quote.stripeMinimumCents);
-    const canPayWithStripe = quoteReady && !belowStripeMinimum;
+    const stripeConfigured = Boolean(STRIPE_PUBLISHABLE_KEY);
     const itemsKey = items.map((item) => `${item._id}:${item.quantity}`).join('|');
-
-    // Estado más reciente para los callbacks asíncronos del formulario de pago
-    const latestRef = useRef({});
-    latestRef.current = {
-        items,
-        formData,
-        couponCode: appliedCouponCode || undefined,
-        quote,
-        intentAmountCents
-    };
+    const appliedCoupon = couponApplied ? (quote?.coupon?.code || appliedCouponCode) : '';
+    const trimmedAddressKey = [
+        formData.fullName,
+        formData.email,
+        formData.phone,
+        formData.address,
+        formData.city,
+        formData.postalCode,
+        formData.notes
+    ].map((value) => String(value || '').trim()).join('|');
+    const checkoutKey = `${itemsKey}||${appliedCoupon}||${trimmedAddressKey}`;
+    const sessionActive = Boolean(session && session.key === checkoutKey);
+    const latestCheckoutKeyRef = useRef(checkoutKey);
+    latestCheckoutKeyRef.current = checkoutKey;
 
     // Avisar del resultado de validar el cupón cuando responde el servidor
     useEffect(() => {
@@ -82,69 +85,57 @@ const Checkout = () => {
         }
     }, [quote, quoteLoading, quoteError]);
 
-    // Crear Payment Intent cuando se selecciona un método de pago de Stripe, con el total del servidor
+    // Rellenar con la dirección del último pedido del propio usuario
     useEffect(() => {
-        if (!selectedPaymentType || !isAuth || !quoteReady || !quote || belowStripeMinimum) {
-            setClientSecret('');
-            setIntentAmountCents(null);
-            return undefined;
-        }
-
+        if (!isAuth) return undefined;
         let active = true;
-        const createPaymentIntent = async () => {
-            setClientSecret('');
-            setIntentAmountCents(null);
+
+        const loadLastAddress = async () => {
             try {
-                const response = await axios.post(
-                    `${URLDevelopment}/api/stripe/create-payment-intent`,
-                    {
-                        items: items.map((item) => ({ product: item._id, quantity: item.quantity })),
-                        couponCode: couponApplied ? quote.coupon.code : undefined,
-                        paymentMethodType: selectedPaymentType,
-                        expectedTotal: quote.totalPrice
-                    },
-                    {
-                        headers: { 'x-auth-token': localStorage.getItem('token') }
-                    }
-                );
+                const response = await axios.get(`${URLDevelopment}/api/order/user`, {
+                    headers: { 'x-auth-token': localStorage.getItem('token') }
+                });
                 if (!active) return;
-                const amountCents = response.data.amount ?? response.data.breakdown?.totalCents ?? null;
-                setClientSecret(response.data.clientSecret);
-                setIntentAmountCents(Number.isInteger(amountCents) ? amountCents : null);
+                const orders = Array.isArray(response.data) ? response.data : [];
+                const latest = orders.find((order) => order && order.shippingAddress);
+                if (!latest) return;
+                if (paymentStartedRef.current) return;
+                const address = latest.shippingAddress;
+                setFormData((previous) => {
+                    const next = { ...previous };
+                    const fields = ['fullName', 'email', 'phone', 'address', 'city', 'postalCode', 'notes'];
+                    fields.forEach((field) => {
+                        const value = typeof address[field] === 'string' ? address[field].trim() : '';
+                        if (!value) return;
+                        if (editedFieldsRef.current.has(field)) return;
+                        if (String(previous[field] || '').trim()) return;
+                        next[field] = value;
+                    });
+                    return next;
+                });
             } catch (error) {
-                if (!active) return;
-                const data = error.response?.data;
-                toast.error(data?.msg || 'Error al inicializar el pago');
-                setClientSecret('');
-                setIntentAmountCents(null);
-                if (data?.code === 'TOTAL_CHANGED') {
-                    retry();
-                }
+                // Si no se puede leer el último pedido, el formulario sigue vacío y se puede rellenar a mano.
             }
         };
 
-        createPaymentIntent();
+        loadLastAddress();
         return () => {
             active = false;
         };
-    }, [
-        selectedPaymentType,
-        isAuth,
-        quoteReady,
-        quote?.totalCents,
-        quote?.discountAmountCents,
-        couponApplied,
-        quote?.coupon?.code,
-        itemsKey,
-        belowStripeMinimum,
-        retry
-    ]);
+    }, [isAuth]);
 
-    const handleChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value
-        });
+    // Si cambia la dirección, el carrito o el cupón, el pago iniciado deja de valer.
+    useEffect(() => {
+        if (session && session.key !== checkoutKey) {
+            setSession(null);
+            setSessionError('');
+        }
+    }, [checkoutKey, session]);
+
+    const handleChange = (event) => {
+        const { name, value } = event.target;
+        editedFieldsRef.current.add(name);
+        setFormData((previous) => ({ ...previous, [name]: value }));
     };
 
     const handleValidateCoupon = () => {
@@ -178,7 +169,7 @@ const Checkout = () => {
             toast.error('El nombre completo es obligatorio');
             return false;
         }
-        if (!email.trim() || !/\S+@\S+\.\S+/.test(email)) {
+        if (!email.trim() || !/\S+@\S+\.\S+/.test(email.trim())) {
             toast.error('Email inválido');
             return false;
         }
@@ -202,8 +193,8 @@ const Checkout = () => {
         return true;
     };
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
+    const startPayment = async () => {
+        if (startingRef.current) return;
 
         if (!isAuth) {
             toast.error('Debes iniciar sesión para realizar un pedido');
@@ -213,7 +204,6 @@ const Checkout = () => {
 
         if (items.length === 0) {
             toast.error('El carrito está vacío');
-            navigate('/carrito');
             return;
         }
 
@@ -226,154 +216,157 @@ const Checkout = () => {
             return;
         }
 
-        if (selectedPaymentType && belowStripeMinimum) {
+        if (belowStripeMinimum) {
             toast.error(`El importe total (${total.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€).`);
             return;
         }
 
-        // Si el método de pago es tarjeta, no procesar aquí
-        // El formulario de Stripe manejará el pago
-        if (formData.paymentMethod === 'tarjeta') {
-            e.stopPropagation();
-            return; // El StripeCheckoutForm manejará la lógica
+        if (!stripeConfigured) {
+            const message = 'No se puede pagar ahora: falta configurar la clave publicable de Stripe en la web.';
+            setSessionError(message);
+            toast.error(message);
+            return;
         }
 
-        // Para otros métodos de pago, crear pedido directamente
-        await createOrder();
-    };
+        startingRef.current = true;
+        paymentStartedRef.current = true;
+        setCreatingSession(true);
+        setSessionError('');
+        const keyAtStart = checkoutKey;
 
-    // Justo antes de confirmar un pago, comprueba contra el servidor que el total no ha cambiado
-    const verifyBeforePayment = async (amountCents) => {
-        const snapshot = latestRef.current || {};
-        const currentItems = Array.isArray(snapshot.items) ? snapshot.items : [];
-
-        if (!Number.isInteger(amountCents) || currentItems.length === 0) {
-            retry();
-            throw new Error('No se ha podido comprobar el importe del pago. Vuelve a intentarlo.');
-        }
-
-        let fresh;
         try {
             const payload = {
-                items: currentItems.map((item) => ({ product: item._id, quantity: item.quantity }))
-            };
-            if (snapshot.couponCode) {
-                payload.couponCode = snapshot.couponCode;
-            }
-            const response = await axios.post(`${URLDevelopment}/api/order/quote`, payload);
-            fresh = response.data;
-        } catch (error) {
-            const message = error.response?.data?.msg
-                || 'No se ha podido comprobar el total. Comprueba tu conexión antes de pagar.';
-            retry();
-            throw new Error(message);
-        }
-
-        if (!fresh || fresh.totalCents !== amountCents) {
-            retry();
-            throw new Error('Los precios o las existencias han cambiado. Revisa el resumen antes de pagar.');
-        }
-
-        return true;
-    };
-
-    const createOrder = async (paymentMethodId = null, options = {}) => {
-        const { paymentConfirmed = false, paidAmountCents = null } = options;
-        const snapshot = latestRef.current || {};
-        const currentItems = Array.isArray(snapshot.items) ? snapshot.items : [];
-        const currentFormData = snapshot.formData || formData;
-        const currentQuote = snapshot.quote;
-
-        if (!paymentConfirmed && (!quoteReady || !quote)) {
-            const message = quoteError || 'No se ha podido calcular el total. Inténtalo de nuevo antes de pagar.';
-            toast.error(message);
-            throw new Error(message);
-        }
-
-        if (currentItems.length === 0) {
-            const message = 'El carrito está vacío';
-            toast.error(message);
-            throw new Error(message);
-        }
-
-        const expectedTotalCents = paymentConfirmed
-            ? (Number.isInteger(paidAmountCents) ? paidAmountCents : snapshot.intentAmountCents ?? currentQuote?.totalCents ?? null)
-            : currentQuote?.totalCents ?? null;
-        const expectedTotal = expectedTotalCents !== null ? expectedTotalCents / 100 : undefined;
-
-        setLoading(true);
-
-        try {
-            const orderData = {
-                items: currentItems.map(item => ({
+                items: items.map((item) => ({
                     product: item._id,
                     quantity: item.quantity
                 })),
                 shippingAddress: {
-                    fullName: currentFormData.fullName,
-                    address: currentFormData.address,
-                    city: currentFormData.city,
-                    postalCode: currentFormData.postalCode,
-                    country: currentFormData.country,
-                    phone: currentFormData.phone,
-                    email: currentFormData.email,
-                    notes: currentFormData.notes
+                    fullName: formData.fullName.trim(),
+                    email: formData.email.trim(),
+                    phone: formData.phone.trim(),
+                    address: formData.address.trim(),
+                    city: formData.city.trim(),
+                    postalCode: formData.postalCode.trim(),
+                    country: 'España',
+                    ...(formData.notes.trim() ? { notes: formData.notes.trim() } : {})
                 },
-                paymentMethod: currentFormData.paymentMethod,
-                stripePaymentMethodId: paymentMethodId, // ID del método de pago de Stripe si aplica
-                couponCode: snapshot.couponCode,
-                expectedTotal
+                expectedTotal: quote.totalPrice
             };
+            if (couponApplied && appliedCoupon) {
+                payload.couponCode = appliedCoupon;
+            }
 
-            const config = {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': localStorage.getItem('token')
+            const response = await axios.post(
+                `${URLDevelopment}/api/stripe/create-checkout-session`,
+                payload,
+                {
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-auth-token': localStorage.getItem('token')
+                    }
                 }
-            };
+            );
 
-            const res = await axios.post(`${URLDevelopment}/api/order`, orderData, config);
+            const data = response.data || {};
+            if (!data.clientSecret || !data.orderId) {
+                throw new Error('No se ha podido iniciar el pago. Inténtalo de nuevo.');
+            }
 
-            // Limpiar carrito
-            dispatch(clearCart());
+            try {
+                sessionStorage.setItem(PENDING_ORDER_STORAGE_KEY, String(data.orderId));
+            } catch (storageError) {
+                // Sin almacenamiento la confirmación se ve igual, solo que no podrá vaciar el carrito sola.
+            }
 
-            toast.success('¡Pedido realizado con éxito!');
-            
-            // Redirigir a página de confirmación
-            navigate(`/pedido-confirmado/${res.data._id}`);
+            setSession({
+                clientSecret: data.clientSecret,
+                orderNumber: data.orderNumber,
+                key: keyAtStart
+            });
         } catch (error) {
             const data = error.response?.data;
-            const errorMsg = data?.msg || 'Error al procesar el pedido';
-            toast.error(errorMsg);
-            if (data?.code === 'TOTAL_CHANGED') {
+            const message = (data && typeof data.msg === 'string' && data.msg.trim())
+                ? data.msg
+                : (error.message === 'No se ha podido iniciar el pago. Inténtalo de nuevo.'
+                    ? error.message
+                    : 'No se ha podido iniciar el pago. Comprueba tu conexión e inténtalo de nuevo.');
+            setSessionError(message);
+            toast.error(message);
+            if (data?.code === 'TOTAL_CHANGED' || data?.code === 'INSUFFICIENT_STOCK' || data?.code === 'COUPON_EXHAUSTED') {
                 retry();
             }
-            throw error instanceof Error ? error : new Error(errorMsg);
         } finally {
-            setLoading(false);
+            startingRef.current = false;
+            setCreatingSession(false);
         }
     };
 
-    // Handler para cuando el pago con Stripe es exitoso
-    const handleStripeSuccess = async (paymentMethod) => {
-        // Validar formulario antes de procesar pago
-        if (!validateForm()) {
-            throw new Error('Por favor completa todos los campos del formulario');
-        }
-
-        const paidAmountCents = Number.isInteger(paymentMethod?.amountCents)
-            ? paymentMethod.amountCents
-            : null;
-        await createOrder(paymentMethod?.id, { paymentConfirmed: true, paidAmountCents });
+    const handleSubmit = (event) => {
+        event.preventDefault();
+        startPayment();
     };
 
-    // Redirigir si el carrito está vacío
+    const handleRetryStart = () => {
+        setSessionError('');
+        if (!quoteReady) {
+            retry();
+            return;
+        }
+        startPayment();
+    };
+
+    if (authLoading) {
+        return (
+            <Container>
+                <div className='min-h-screen py-12 flex items-center justify-center'>
+                    <span className='material-symbols-outlined animate-spin text-primary' style={{ fontSize: '60px' }}>
+                        progress_activity
+                    </span>
+                </div>
+            </Container>
+        );
+    }
+
+    if (!isAuth) {
+        return (
+            <Container>
+                <div className='min-h-screen py-12'>
+                    <div className='text-center py-20 max-w-lg mx-auto px-4'>
+                        <span className='material-symbols-outlined text-gray-300' style={{ fontSize: '96px' }}>
+                            lock
+                        </span>
+                        <h2 className='text-2xl sm:text-3xl font-bold text-secondary mt-6 mb-4'>
+                            Inicia sesión para pagar
+                        </h2>
+                        <p className='text-gray-600 mb-8'>
+                            Necesitas una cuenta para completar el pedido. Tu carrito se conserva.
+                        </p>
+                        <div className='flex flex-col sm:flex-row gap-3 justify-center'>
+                            <Link
+                                to='/login'
+                                className='bg-primary hover:bg-yellow-600 text-white font-bold py-3 px-8 rounded-lg transition-colors'
+                            >
+                                Iniciar Sesión
+                            </Link>
+                            <Link
+                                to='/carrito'
+                                className='bg-gray-200 hover:bg-gray-300 text-secondary font-bold py-3 px-8 rounded-lg transition-colors'
+                            >
+                                Volver al Carrito
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            </Container>
+        );
+    }
+
     if (items.length === 0) {
         return (
             <Container>
                 <div className='min-h-screen py-12'>
-                    <div className='text-center py-20'>
-                        <span className='material-symbols-outlined text-gray-300' style={{fontSize: '120px'}}>
+                    <div className='text-center py-20 px-4'>
+                        <span className='material-symbols-outlined text-gray-300' style={{ fontSize: '120px' }}>
                             shopping_cart
                         </span>
                         <h2 className='text-3xl font-bold text-secondary mt-6 mb-4'>
@@ -396,297 +389,240 @@ const Checkout = () => {
 
     return (
         <Container>
-            <div className='min-h-screen py-12'>
+            <div className='min-h-screen py-8 sm:py-12'>
                 {/* Header */}
-                <div className='mb-8'>
-                    <h1 className='text-4xl font-bold text-secondary mb-2 flex items-center gap-3'>
-                        <span className='material-symbols-outlined' style={{fontSize: '40px'}}>shopping_bag</span>
+                <div className='mb-6 sm:mb-8'>
+                    <h1 className='text-3xl sm:text-4xl font-bold text-secondary mb-2 flex items-center gap-3'>
+                        <span className='material-symbols-outlined' style={{ fontSize: '40px' }}>shopping_bag</span>
                         Finalizar Pedido
                     </h1>
                     <p className='text-gray-600'>
-                        Completa la información de envío para procesar tu pedido
+                        Indica la dirección de envío y paga con tarjeta en esta misma pantalla
                     </p>
                 </div>
 
                 <form onSubmit={handleSubmit}>
-                    <div className='grid grid-cols-1 lg:grid-cols-3 gap-8'>
-                        {/* Formulario de envío */}
-                        <div className='lg:col-span-2 space-y-6'>
-                            {/* Datos personales */}
-                            <div className='bg-white rounded-lg shadow-lg p-6'>
-                                <h2 className='text-2xl font-bold text-secondary mb-6 flex items-center gap-2'>
-                                    <span className='material-symbols-outlined'>person</span>
-                                    Datos Personales
+                    <div className='grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8'>
+                        {/* Formulario de envío y pago */}
+                        <div className='lg:col-span-2 space-y-6 min-w-0'>
+                            {/* Dirección de envío */}
+                            <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6'>
+                                <h2 className='text-xl sm:text-2xl font-bold text-secondary mb-5 flex items-center gap-2'>
+                                    <span className='material-symbols-outlined'>local_shipping</span>
+                                    Dirección de Envío
                                 </h2>
-                                
-                                <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                                    <div>
-                                        <label className='block text-sm font-medium text-gray-700 mb-2'>
-                                            Nombre Completo *
-                                        </label>
-                                        <input
-                                            type='text'
-                                            name='fullName'
-                                            value={formData.fullName}
-                                            onChange={handleChange}
-                                            className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                                            required
-                                        />
+
+                                <div className='space-y-4'>
+                                    <div className='grid grid-cols-1 sm:grid-cols-2 gap-4'>
+                                        <div className='min-w-0'>
+                                            <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='fullName'>
+                                                Nombre Completo *
+                                            </label>
+                                            <input
+                                                id='fullName'
+                                                type='text'
+                                                name='fullName'
+                                                value={formData.fullName}
+                                                onChange={handleChange}
+                                                autoComplete='name'
+                                                className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                                required
+                                            />
+                                        </div>
+                                        <div className='min-w-0'>
+                                            <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='email'>
+                                                Email *
+                                            </label>
+                                            <input
+                                                id='email'
+                                                type='email'
+                                                name='email'
+                                                value={formData.email}
+                                                onChange={handleChange}
+                                                autoComplete='email'
+                                                className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                                required
+                                            />
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label className='block text-sm font-medium text-gray-700 mb-2'>
-                                            Email *
-                                        </label>
-                                        <input
-                                            type='email'
-                                            name='email'
-                                            value={formData.email}
-                                            onChange={handleChange}
-                                            className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                                            required
-                                        />
-                                    </div>
-                                    <div className='md:col-span-2'>
-                                        <label className='block text-sm font-medium text-gray-700 mb-2'>
+                                    <div className='min-w-0'>
+                                        <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='phone'>
                                             Teléfono *
                                         </label>
                                         <input
+                                            id='phone'
                                             type='tel'
                                             name='phone'
                                             value={formData.phone}
                                             onChange={handleChange}
+                                            autoComplete='tel'
                                             placeholder='+34 600 000 000'
-                                            className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                            className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                                             required
                                         />
                                     </div>
-                                </div>
-                            </div>
-
-                            {/* Dirección de envío */}
-                            <div className='bg-white rounded-lg shadow-lg p-6'>
-                                <h2 className='text-2xl font-bold text-secondary mb-6 flex items-center gap-2'>
-                                    <span className='material-symbols-outlined'>local_shipping</span>
-                                    Dirección de Envío
-                                </h2>
-                                
-                                <div className='space-y-4'>
-                                    <div>
-                                        <label className='block text-sm font-medium text-gray-700 mb-2'>
+                                    <div className='min-w-0'>
+                                        <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='address'>
                                             Dirección *
                                         </label>
                                         <input
+                                            id='address'
                                             type='text'
                                             name='address'
                                             value={formData.address}
                                             onChange={handleChange}
+                                            autoComplete='street-address'
                                             placeholder='Calle, número, piso, puerta...'
-                                            className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                            className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                                             required
                                         />
                                     </div>
-                                    <div className='grid grid-cols-1 md:grid-cols-3 gap-4'>
-                                        <div>
-                                            <label className='block text-sm font-medium text-gray-700 mb-2'>
+                                    <div className='grid grid-cols-1 sm:grid-cols-3 gap-4'>
+                                        <div className='min-w-0'>
+                                            <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='city'>
                                                 Ciudad *
                                             </label>
                                             <input
+                                                id='city'
                                                 type='text'
                                                 name='city'
                                                 value={formData.city}
                                                 onChange={handleChange}
-                                                className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                                autoComplete='address-level2'
+                                                className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                                                 required
                                             />
                                         </div>
-                                        <div>
-                                            <label className='block text-sm font-medium text-gray-700 mb-2'>
+                                        <div className='min-w-0'>
+                                            <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='postalCode'>
                                                 Código Postal *
                                             </label>
                                             <input
+                                                id='postalCode'
                                                 type='text'
                                                 name='postalCode'
                                                 value={formData.postalCode}
                                                 onChange={handleChange}
+                                                autoComplete='postal-code'
                                                 placeholder='28001'
-                                                className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
+                                                className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                                                 required
                                             />
                                         </div>
-                                        <div>
-                                            <label className='block text-sm font-medium text-gray-700 mb-2'>
+                                        <div className='min-w-0'>
+                                            <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='country'>
                                                 País *
                                             </label>
                                             <input
+                                                id='country'
                                                 type='text'
                                                 name='country'
                                                 value={formData.country}
-                                                onChange={handleChange}
-                                                className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none bg-gray-50'
                                                 readOnly
+                                                className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none'
                                             />
                                         </div>
                                     </div>
-                                    <div>
-                                        <label className='block text-sm font-medium text-gray-700 mb-2'>
+                                    <div className='min-w-0'>
+                                        <label className='block text-sm font-medium text-gray-700 mb-2' htmlFor='notes'>
                                             Notas adicionales (opcional)
                                         </label>
                                         <textarea
+                                            id='notes'
                                             name='notes'
                                             value={formData.notes}
                                             onChange={handleChange}
-                                            rows='3'
+                                            rows='2'
                                             placeholder='Instrucciones de entrega, horarios preferidos, etc.'
-                                            className='w-full px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none resize-none'
+                                            className='w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg focus:border-primary focus:outline-none resize-none'
                                         />
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Método de pago */}
-                            <div className='bg-white rounded-lg shadow-lg p-6'>
-                                <h2 className='text-2xl font-bold text-secondary mb-6 flex items-center gap-2'>
-                                    <span className='material-symbols-outlined'>payment</span>
-                                    Método de Pago
+                            {/* Pago con Stripe incrustado */}
+                            <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6'>
+                                <h2 className='text-xl sm:text-2xl font-bold text-secondary mb-2 flex items-center gap-2'>
+                                    <span className='material-symbols-outlined'>credit_card</span>
+                                    Pago con tarjeta
                                 </h2>
-                                
-                                <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'>
-                                    {/* Tarjeta de Crédito/Débito */}
-                                    <button
-                                        type='button'
-                                        onClick={() => setSelectedPaymentType('card')}
-                                        className={`p-6 border-2 rounded-lg font-semibold transition-all flex flex-col items-center justify-center gap-3 ${
-                                            selectedPaymentType === 'card'
-                                                ? 'border-primary bg-yellow-50 text-primary shadow-md'
-                                                : 'border-gray-200 hover:border-gray-300 text-gray-700 hover:shadow-sm'
-                                        }`}
-                                    >
-                                        <div className='flex gap-2'>
-                                            <FaCcVisa className='text-4xl text-blue-700' />
-                                            <FaCcMastercard className='text-4xl text-orange-500' />
-                                        </div>
-                                        <span>Tarjeta</span>
-                                    </button>
+                                <p className='text-sm text-gray-600 mb-4'>
+                                    El pago se realiza de forma segura con Stripe, aquí mismo. Si lo abandonas o falla, tu carrito se conserva.
+                                </p>
 
-                                    {/* Apple Pay */}
-                                    <button
-                                        type='button'
-                                        onClick={() => setSelectedPaymentType('apple_pay')}
-                                        className={`p-6 border-2 rounded-lg font-semibold transition-all flex flex-col items-center justify-center gap-3 ${
-                                            selectedPaymentType === 'apple_pay'
-                                                ? 'border-black bg-gray-100 text-black shadow-md'
-                                                : 'border-gray-200 hover:border-gray-300 text-gray-700 hover:shadow-sm'
-                                        }`}
-                                    >
-                                        <FaApplePay className='text-5xl text-black' />
-                                        <span>Apple Pay</span>
-                                    </button>
+                                {!stripeConfigured && (
+                                    <div className='mb-4 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700' role='alert'>
+                                        No se puede pagar ahora: falta configurar la clave publicable de Stripe en la web (VITE_STRIPE_PUBLISHABLE_KEY).
+                                    </div>
+                                )}
 
-                                    {/* Google Pay */}
-                                    <button
-                                        type='button'
-                                        onClick={() => setSelectedPaymentType('google_pay')}
-                                        className={`p-6 border-2 rounded-lg font-semibold transition-all flex flex-col items-center justify-center gap-3 ${
-                                            selectedPaymentType === 'google_pay'
-                                                ? 'border-blue-500 bg-blue-50 text-blue-600 shadow-md'
-                                                : 'border-gray-200 hover:border-gray-300 text-gray-700 hover:shadow-sm'
-                                        }`}
-                                    >
-                                        <FaGooglePay className='text-5xl' />
-                                        <span>Google Pay</span>
-                                    </button>
-
-                                    {/* PayPal */}
-                                    <button
-                                        type='button'
-                                        onClick={() => setSelectedPaymentType('paypal')}
-                                        className={`p-6 border-2 rounded-lg font-semibold transition-all flex flex-col items-center justify-center gap-3 ${
-                                            selectedPaymentType === 'paypal'
-                                                ? 'border-blue-600 bg-blue-50 text-blue-600 shadow-md'
-                                                : 'border-gray-200 hover:border-gray-300 text-gray-700 hover:shadow-sm'
-                                        }`}
-                                    >
-                                        <FaPaypal className='text-5xl text-blue-600' />
-                                        <span>PayPal</span>
-                                    </button>
-
-                                    {/* Revolut Pay */}
-                                    <button
-                                        type='button'
-                                        onClick={() => setSelectedPaymentType('revolut_pay')}
-                                        className={`p-6 border-2 rounded-lg font-semibold transition-all flex flex-col items-center justify-center gap-3 ${
-                                            selectedPaymentType === 'revolut_pay'
-                                                ? 'border-purple-500 bg-purple-50 text-purple-600 shadow-md'
-                                                : 'border-gray-200 hover:border-gray-300 text-gray-700 hover:shadow-sm'
-                                        }`}
-                                    >
-                                        <SiRevolut className='text-5xl text-black' />
-                                        <span>Revolut Pay</span>
-                                    </button>
+                                <div className='p-4 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-900' role='note'>
+                                    <p className='font-bold mb-1 flex items-center gap-2'>
+                                        <span className='material-symbols-outlined' style={{ fontSize: '20px' }}>info</span>
+                                        Tarjeta de prueba de Stripe
+                                    </p>
+                                    <p>
+                                        Usa <strong>4242 4242 4242 4242</strong>, cualquier fecha futura, cualquier CVC y un código postal de prueba (por ejemplo, 28001). No uses datos reales.
+                                    </p>
                                 </div>
 
-                                {/* Formulario de Stripe - Solo se muestra si hay clientSecret */}
-                                {selectedPaymentType && quoteReady && canPayWithStripe && clientSecret && intentAmountCents != null && (
-                                    <div className='mt-6 p-6 bg-gray-50 rounded-lg'>
-                                        <Elements 
-                                            stripe={stripePromise} 
-                                            options={{
-                                                clientSecret,
-                                                appearance: {
-                                                    theme: 'stripe',
-                                                    variables: {
-                                                        colorPrimary: '#eab308',
-                                                        colorBackground: '#ffffff',
-                                                        colorText: '#2d2d2d',
-                                                        colorDanger: '#ef4444',
-                                                        fontFamily: 'system-ui, sans-serif',
-                                                        borderRadius: '8px'
-                                                    }
-                                                },
-                                                locale: 'es'
-                                            }}
-                                        >
-                                            <StripeCheckoutForm
-                                                amount={total}
-                                                amountCents={intentAmountCents}
-                                                paymentMethodType={selectedPaymentType}
-                                                clientSecret={clientSecret}
-                                                onBeforePayment={verifyBeforePayment}
-                                                onSuccess={handleStripeSuccess}
-                                                onError={(error) => {
-                                                    console.error('Error en Stripe:', error);
-                                                }}
-                                            />
-                                        </Elements>
-                                    </div>
-                                )}
-
-                                {selectedPaymentType && !quoteReady && (
-                                    <div className='mt-6 p-6 bg-gray-50 rounded-lg text-center text-gray-600' role='status'>
-                                        {quoteError || 'Calculando el total antes de preparar el pago...'}
-                                    </div>
-                                )}
-
-                                {selectedPaymentType && quoteReady && belowStripeMinimum && (
-                                    <div className='mt-6 p-6 bg-yellow-50 border border-yellow-300 rounded-lg text-sm text-yellow-800' role='alert'>
+                                {belowStripeMinimum && (
+                                    <div className='mt-4 p-4 bg-yellow-50 border border-yellow-300 rounded-lg text-sm text-yellow-800' role='alert'>
                                         El importe total ({total.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€).
-                                        Quita el cupón o elige otro método de pago.
+                                        Quita el cupón o revisa el carrito.
                                     </div>
                                 )}
 
-                                {selectedPaymentType && quoteReady && canPayWithStripe && (!clientSecret || intentAmountCents == null) && (
-                                    <div className='mt-6 p-6 bg-gray-50 rounded-lg flex items-center justify-center'>
-                                        <span className='material-symbols-outlined animate-spin mr-2'>progress_activity</span>
-                                        <span>Preparando método de pago...</span>
+                                {sessionActive && stripePromise && (
+                                    <div className='mt-4 min-w-0'>
+                                        <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
+                                            <p className='text-sm font-semibold text-secondary'>
+                                                Pedido {session.orderNumber || ''} pendiente de pago
+                                            </p>
+                                            <Link to='/carrito' className='text-sm text-primary hover:text-yellow-600 font-semibold'>
+                                                Volver al carrito
+                                            </Link>
+                                        </div>
+                                        <div className='w-full min-w-0'>
+                                            <EmbeddedCheckoutProvider
+                                                stripe={stripePromise}
+                                                options={{
+                                                    clientSecret: session.clientSecret
+                                                }}
+                                            >
+                                                <EmbeddedCheckout className='w-full' />
+                                            </EmbeddedCheckoutProvider>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {creatingSession && (
+                                    <div className='mt-4 p-4 bg-gray-50 rounded-lg flex items-center justify-center gap-2 text-gray-700' role='status'>
+                                        <span className='material-symbols-outlined animate-spin'>progress_activity</span>
+                                        Preparando el pago...
+                                    </div>
+                                )}
+
+                                {sessionError && !sessionActive && (
+                                    <div className='mt-4 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700' role='alert'>
+                                        <p className='break-words'>{sessionError}</p>
+                                        <button
+                                            type='button'
+                                            onClick={handleRetryStart}
+                                            disabled={creatingSession || quoteLoading}
+                                            className='mt-3 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed'
+                                        >
+                                            Reintentar
+                                        </button>
                                     </div>
                                 )}
                             </div>
                         </div>
 
                         {/* Resumen del pedido */}
-                        <div className='lg:col-span-1'>
-                            <div className='bg-white rounded-lg shadow-lg p-6 sticky top-4'>
-                                <h2 className='text-2xl font-bold text-secondary mb-6'>
+                        <div className='lg:col-span-1 min-w-0'>
+                            <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 lg:sticky lg:top-4'>
+                                <h2 className='text-xl sm:text-2xl font-bold text-secondary mb-5'>
                                     Resumen del Pedido
                                 </h2>
 
@@ -697,30 +633,30 @@ const Checkout = () => {
                                         const unitPrice = line ? line.unitPrice : item.price;
                                         const lineTotal = line ? line.lineTotal : item.price * item.quantity;
                                         return (
-                                        <div key={item._id} className='flex gap-3 mb-4 pb-4 border-b border-gray-200 last:border-0'>
-                                            {item.image ? (
-                                                <img
-                                                    src={item.image}
-                                                    alt={item.name}
-                                                    className='w-16 h-16 object-cover rounded-lg'
-                                                />
-                                            ) : (
-                                                <div className='w-16 h-16 bg-gray-200 rounded-lg flex items-center justify-center'>
-                                                    <span className='material-symbols-outlined text-gray-400 text-sm'>
-                                                        inventory_2
-                                                    </span>
+                                            <div key={item._id} className='flex gap-3 mb-4 pb-4 border-b border-gray-200 last:border-0'>
+                                                {item.image ? (
+                                                    <img
+                                                        src={item.image}
+                                                        alt={item.name}
+                                                        className='w-16 h-16 object-cover rounded-lg flex-shrink-0'
+                                                    />
+                                                ) : (
+                                                    <div className='w-16 h-16 bg-gray-200 rounded-lg flex items-center justify-center flex-shrink-0'>
+                                                        <span className='material-symbols-outlined text-gray-400 text-sm'>
+                                                            inventory_2
+                                                        </span>
+                                                    </div>
+                                                )}
+                                                <div className='flex-1 min-w-0'>
+                                                    <p className='font-semibold text-sm break-words'>{item.name}</p>
+                                                    <p className='text-xs text-gray-600 mt-1'>
+                                                        {item.quantity} x {unitPrice.toFixed(2)}€
+                                                    </p>
+                                                    <p className='text-sm font-bold text-primary mt-1'>
+                                                        {lineTotal.toFixed(2)}€
+                                                    </p>
                                                 </div>
-                                            )}
-                                            <div className='flex-1 min-w-0'>
-                                                <p className='font-semibold text-sm truncate'>{item.name}</p>
-                                                <p className='text-xs text-gray-600 mt-1'>
-                                                    {item.quantity} x {unitPrice.toFixed(2)}€
-                                                </p>
-                                                <p className='text-sm font-bold text-primary mt-1'>
-                                                    {lineTotal.toFixed(2)}€
-                                                </p>
                                             </div>
-                                        </div>
                                         );
                                     })}
                                 </div>
@@ -731,14 +667,14 @@ const Checkout = () => {
                                         <span className='material-symbols-outlined text-primary'>sell</span>
                                         ¿Tienes un cupón?
                                     </h3>
-                                    
+
                                     {!couponApplied ? (
                                         <>
                                             <div className='flex gap-2'>
                                                 <input
                                                     type='text'
                                                     value={couponCode}
-                                                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                                                    onChange={(event) => setCouponCode(event.target.value.toUpperCase())}
                                                     placeholder='Código de cupón'
                                                     className='flex-1 min-w-0 px-3 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none text-sm'
                                                 />
@@ -776,6 +712,7 @@ const Checkout = () => {
                                                 <button
                                                     type='button'
                                                     onClick={handleRemoveCoupon}
+                                                    aria-label='Quitar cupón'
                                                     className='text-red-500 hover:text-red-700 transition-colors'
                                                 >
                                                     <span className='material-symbols-outlined text-sm'>close</span>
@@ -797,11 +734,12 @@ const Checkout = () => {
 
                                 {quoteError && (
                                     <div className='mb-4 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700' role='alert'>
-                                        <p className='mb-2'>{quoteError}</p>
+                                        <p className='mb-2 break-words'>{quoteError}</p>
                                         <button
                                             type='button'
                                             onClick={retry}
-                                            className='px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded font-semibold'
+                                            disabled={quoteLoading}
+                                            className='px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded font-semibold disabled:opacity-50'
                                         >
                                             Reintentar
                                         </button>
@@ -853,43 +791,51 @@ const Checkout = () => {
                                     </div>
                                 )}
 
-                                {/* Botón de confirmar - Solo se muestra si NO es pago con tarjeta (Stripe maneja su propio botón) */}
-                                {formData.paymentMethod !== 'tarjeta' && (
+                                {!sessionActive ? (
                                     <button
                                         type='submit'
-                                        disabled={loading || quoteLoading || !quoteReady || (Boolean(selectedPaymentType) && belowStripeMinimum)}
+                                        disabled={creatingSession || quoteLoading || !quoteReady || belowStripeMinimum || !stripeConfigured}
                                         className='w-full bg-primary hover:bg-yellow-600 text-white font-bold py-4 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed'
                                     >
-                                        {loading ? (
+                                        {creatingSession ? (
                                             <>
                                                 <span className='material-symbols-outlined animate-spin'>progress_activity</span>
-                                                Procesando...
+                                                Preparando el pago...
+                                            </>
+                                        ) : sessionError ? (
+                                            <>
+                                                <span className='material-symbols-outlined'>refresh</span>
+                                                Reintentar pago
                                             </>
                                         ) : (
                                             <>
-                                                <span className='material-symbols-outlined'>check_circle</span>
-                                                Confirmar Pedido
+                                                <span className='material-symbols-outlined'>lock</span>
+                                                Continuar al pago
                                             </>
                                         )}
                                     </button>
+                                ) : (
+                                    <div className='p-3 rounded-lg bg-green-50 border border-green-200 text-sm text-green-800' role='status'>
+                                        Completa el pago con tarjeta en el formulario de Stripe. Si cambias la dirección o el carrito, tendrás que iniciar el pago de nuevo.
+                                    </div>
                                 )}
 
                                 {/* Info de seguridad */}
                                 <div className='mt-6 pt-6 border-t border-gray-200 space-y-3'>
                                     <div className='flex items-center gap-2 text-sm text-gray-600'>
-                                        <span className='material-symbols-outlined text-green-600' style={{fontSize: '20px'}}>
+                                        <span className='material-symbols-outlined text-green-600' style={{ fontSize: '20px' }}>
                                             verified_user
                                         </span>
                                         <span>Transacción segura y protegida</span>
                                     </div>
                                     <div className='flex items-center gap-2 text-sm text-gray-600'>
-                                        <span className='material-symbols-outlined text-blue-600' style={{fontSize: '20px'}}>
+                                        <span className='material-symbols-outlined text-blue-600' style={{ fontSize: '20px' }}>
                                             local_shipping
                                         </span>
                                         <span>Envío gratis en 24-48h</span>
                                     </div>
                                     <div className='flex items-center gap-2 text-sm text-gray-600'>
-                                        <span className='material-symbols-outlined text-primary' style={{fontSize: '20px'}}>
+                                        <span className='material-symbols-outlined text-primary' style={{ fontSize: '20px' }}>
                                             autorenew
                                         </span>
                                         <span>Devolución fácil en 30 días</span>

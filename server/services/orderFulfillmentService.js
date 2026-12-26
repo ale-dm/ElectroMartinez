@@ -2,6 +2,7 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Coupon = require('../models/Coupon');
 const User = require('../models/User');
+const Notification = require('../models/Notification');
 const emailService = require('./emailService');
 const { nextInvoiceNumber } = require('./invoiceService');
 
@@ -201,6 +202,24 @@ const countCouponUse = async (order) => {
     );
 };
 
+const createPaidOrderNotificationOnce = async (order) => {
+    try {
+        await Notification.create({
+            user: order.user,
+            type: 'order_status',
+            title: '✅ Pedido confirmado',
+            message: `Tu pedido ${order.orderNumber} ha sido creado correctamente. Total: ${Number(order.totalPrice).toFixed(2)}€`,
+            link: '/dashboard/user',
+            relatedOrder: order._id,
+            dedupeKey: `order-paid:${order._id}`
+        });
+    } catch (error) {
+        // El índice único de dedupeKey garantiza un solo aviso aunque el aviso de Stripe se repita.
+        if (error && error.code === 11000) return;
+        throw error;
+    }
+};
+
 const sendConfirmationEmailOnce = async (orderId) => {
     const staleBefore = new Date(Date.now() - STALE_CLAIM_MS);
     // Un envío que se quedó "claimed" por un fallo anterior puede reintentarse.
@@ -309,6 +328,7 @@ const fulfillPaidOrder = async (orderId) => {
     await ensureInvoiceNumber(order);
     await adjustStockForOrder(orderId);
     await countCouponUse(order);
+    await createPaidOrderNotificationOnce(order);
     await sendConfirmationEmailOnce(orderId);
 
     const freshOrder = await Order.findById(orderId);
@@ -358,5 +378,6 @@ module.exports = {
     ensureInvoiceNumber,
     adjustStockForOrder,
     countCouponUse,
+    createPaidOrderNotificationOnce,
     sendConfirmationEmailOnce
 };

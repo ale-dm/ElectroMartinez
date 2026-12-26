@@ -88,38 +88,6 @@ router.post('/validate', async (req, res) => {
     }
 });
 
-// @route   POST /api/coupon/apply
-// @desc    Aplicar cupón (incrementar contador de uso)
-// @access  Private
-router.post('/apply/:code', auth, async (req, res) => {
-    try {
-        const coupon = await Coupon.findOne({ code: req.params.code.toUpperCase() });
-
-        if (!coupon) {
-            return res.status(404).json({
-                success: false,
-                message: 'Cupón no encontrado'
-            });
-        }
-
-        // Incrementar contador de uso
-        coupon.usedCount += 1;
-        await coupon.save();
-
-        res.json({
-            success: true,
-            message: 'Cupón aplicado exitosamente'
-        });
-
-    } catch (error) {
-        console.error('Error aplicando cupón:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Error al aplicar el cupón'
-        });
-    }
-});
-
 // @route   GET /api/coupon/admin
 // @desc    Listar todos los cupones (Admin)
 // @access  Private/Admin

@@ -86,7 +86,17 @@ RESEND_API_KEY=re_tu_api_key
 ```bash
 cd ../client
 npm install
+cp .env.example .env
 ```
+
+Edita `client/.env` con la URL de la API y tu clave publicable de Stripe **de prueba** (`pk_test_...`):
+
+```env
+VITE_API_URL=http://localhost:5000
+VITE_STRIPE_PUBLISHABLE_KEY=pk_test_clave_publicable_inventada_solo_ejemplo
+```
+
+Si falta `VITE_STRIPE_PUBLISHABLE_KEY`, la pantalla de pago lo indica y no permite iniciar el pago.
 
 ## 🧪 Testing
 
@@ -206,7 +216,7 @@ ecommerce-mern/
 - ✅ Editor de texto enriquecido (TipTap)
 - ✅ Carrito de compras
 - ✅ Proceso de checkout
-- ✅ Integración con Stripe (Tarjeta, PayPal, Revolut Pay)
+- ✅ Pago con tarjeta mediante Stripe Checkout incrustado (solo modo de prueba)
 - ✅ Sistema de cupones de descuento
 - ✅ Gestión de pedidos
 - ✅ Notificaciones en tiempo real
@@ -257,7 +267,7 @@ ecommerce-mern/
 - `DELETE /api/product/:productId` - Eliminar producto (Admin)
 
 ### Pedidos
-- `POST /api/order` - Crear pedido (Privado)
+- `POST /api/order/quote` - Calcular subtotal, descuento, IVA, envío y total con datos del servidor (Público; con sesión válida cuenta lo que ese usuario tiene apartado en su pago pendiente)
 - `GET /api/order/user` - Pedidos del usuario (Privado)
 - `GET /api/order/:orderId` - Detalle de pedido (Privado)
 - `GET /api/order/:orderId/invoice` - Descargar factura PDF (Privado)
@@ -272,7 +282,6 @@ ecommerce-mern/
 
 ### Stripe
 - `POST /api/stripe/create-checkout-session` - Crear el pedido pendiente y la sesión de Stripe Checkout incrustada, solo con tarjeta (Privado)
-- `POST /api/stripe/create-payment-intent` - Crear intento de pago del flujo anterior (Privado; se elimina en #40)
 - `POST /api/stripe/webhook` - Webhook firmado de Stripe: marca el pedido como pagado, descuenta existencias, cuenta el cupón, asigna número de factura y envía el correo. Se monta antes del `bodyParser.json` para leer el cuerpo sin procesar.
 
 #### Configurar el webhook de Stripe
@@ -340,6 +349,8 @@ Asegúrate de configurar todas las variables en tu servicio de hosting:
 - `STRIPE_SECRET_KEY` - Clave de Stripe en modo de prueba (las claves `live` se rechazan; es una demostración)
 - `STRIPE_WEBHOOK_SECRET` - Secret del webhook de Stripe (`/api/stripe/webhook`)
 - `RESEND_API_KEY` - API key de Resend con dominio verificado
+
+En Vercel (frontend) configura además `VITE_API_URL` y `VITE_STRIPE_PUBLISHABLE_KEY` con una clave publicable de prueba (`pk_test_...`).
 
 ### Recomendaciones de Seguridad
 

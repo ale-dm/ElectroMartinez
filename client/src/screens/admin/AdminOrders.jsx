@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { paymentMethodLabel } from '../../helpers/paymentMethodLabel';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import axios from 'axios';
@@ -150,7 +151,7 @@ const AdminOrders = () => {
                 return (
                     <div>
                         <p className='font-semibold text-secondary text-base'>{order?.orderNumber || '—'}</p>
-                        <p className='text-sm text-gray-500 capitalize'>{order?.paymentMethod || '—'}</p>
+                        <p className='text-sm text-gray-500'>{paymentMethodLabel(order?.paymentMethod)}</p>
                     </div>
                 );
             }

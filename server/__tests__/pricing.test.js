@@ -3,20 +3,9 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 
-jest.mock('stripe', () => {
-  const create = jest.fn();
-  const stripeFactory = jest.fn(() => ({
-    paymentIntents: { create }
-  }));
-  stripeFactory.__create = create;
-  return stripeFactory;
-});
-
-const stripeFactory = require('stripe');
-const mockPaymentIntentsCreate = stripeFactory.__create;
-
 const orderRoutes = require('../routes/order.route');
 const stripeRoutes = require('../routes/stripe.route');
+const couponRoutes = require('../routes/coupon.route');
 const productRoutes = require('../routes/product.route');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
@@ -38,6 +27,7 @@ const createApp = () => {
   app.use(express.json());
   app.use('/api/order', orderRoutes);
   app.use('/api/stripe', stripeRoutes);
+  app.use('/api/coupon', couponRoutes);
   app.use('/api/product', productRoutes);
   return app;
 };
@@ -77,14 +67,6 @@ describe('Precios, IVA, rebajas y cupones', () => {
       password: 'inventada'
     });
     token = jwt.sign({ user: { id: user._id.toString(), role: 0 } }, process.env.JWT_SECRET);
-  });
-
-  beforeEach(() => {
-    mockPaymentIntentsCreate.mockReset();
-    mockPaymentIntentsCreate.mockResolvedValue({
-      id: 'pi_prueba',
-      client_secret: 'pi_prueba_secret'
-    });
   });
 
   afterAll(async () => {
@@ -430,179 +412,92 @@ describe('Precios, IVA, rebajas y cupones', () => {
     expect(justo.body.totalPrice).toBe(300);
   });
 
-  test('crea el pedido con los importes del servidor y rechaza si el total esperado ha cambiado', async () => {
-    const product = await createProduct({ price: 100, quantity: 5 });
-
-    const changed = await request(app)
-      .post('/api/order')
-      .set('x-auth-token', token)
-      .send({
-        items: [{ product: product._id.toString(), quantity: 1, price: 1 }],
-        shippingAddress,
-        paymentMethod: 'transferencia',
-        expectedTotal: 121
-      })
-      .expect(409);
-    expect(changed.body.code).toBe('TOTAL_CHANGED');
-    expect(changed.body.breakdown.totalPrice).toBe(100);
-
-    const created = await request(app)
-      .post('/api/order')
-      .set('x-auth-token', token)
-      .send({
-        items: [{ product: product._id.toString(), quantity: 1, price: 1 }],
-        shippingAddress,
-        paymentMethod: 'transferencia',
-        expectedTotal: 100
-      })
-      .expect(201);
-
-    expect(created.body.totalPrice).toBe(100);
-    expect(created.body.itemsPrice).toBe(100);
-    expect(created.body.taxPrice).toBe(17.36);
-    expect(created.body.discountAmount).toBe(0);
-    expect(created.body.pricingVersion).toBe(2);
-    expect(created.body.items[0].price).toBe(100);
-    expect(created.body.paymentStatus).toBe('pendiente');
-
-    const after = await Product.findById(product._id);
-    expect(after.quantity).toBe(4);
-
+  test('el correo de confirmación usa el desglose con IVA incluido y el método antiguo', () => {
     const email = orderConfirmationEmail('Cliente', 'cliente@example.com', {
-      orderNumber: created.body.orderNumber,
-      products: created.body.items,
-      totalPrice: created.body.totalPrice,
-      itemsPrice: created.body.itemsPrice,
-      discountAmount: created.body.discountAmount,
-      taxPrice: created.body.taxPrice,
-      shippingPrice: created.body.shippingPrice,
-      pricingVersion: created.body.pricingVersion,
+      orderNumber: 'ORD-20260101-12345',
+      products: [{ name: 'Producto', quantity: 1, price: 100 }],
+      totalPrice: 100,
+      itemsPrice: 100,
+      discountAmount: 0,
+      taxPrice: 17.36,
+      shippingPrice: 0,
+      pricingVersion: 2,
       shippingAddress,
-      paymentMethod: created.body.paymentMethod
+      paymentMethod: 'tarjeta'
     });
     expect(email.html).toContain('Total: 100.00€');
     expect(email.html).toContain('IVA (21% incluido): 17.36€');
     expect(email.html).toContain('Base imponible: 82.64€');
+    expect(email.html).toContain('Tarjeta de Crédito/Débito');
+
+    const paypalEmail = orderConfirmationEmail('Cliente', 'cliente@example.com', {
+      orderNumber: 'ORD-20260101-54321',
+      products: [{ name: 'Producto', quantity: 1, price: 100 }],
+      totalPrice: 121,
+      itemsPrice: 100,
+      discountAmount: 0,
+      taxPrice: 21,
+      shippingPrice: 0,
+      pricingVersion: 1,
+      shippingAddress,
+      paymentMethod: 'paypal'
+    });
+    expect(paypalEmail.html).toContain('PayPal');
+    expect(paypalEmail.html).not.toContain('Contrareembolso');
   });
 
-  test('el pedido con cupón descuenta sobre el precio con IVA y actualiza el uso del cupón', async () => {
+  test('las rutas antiguas para crear pedidos, cobrar y contar cupones ya no existen', async () => {
     const product = await createProduct({ price: 100, quantity: 5 });
     const coupon = await Coupon.create({
-      code: 'PEDIDO10',
+      code: 'VIEJO10',
       discount: 10,
       type: 'percentage',
       expiryDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
       isActive: true
     });
+    const ordersBefore = await Order.countDocuments();
+    const payload = {
+      items: [{ product: product._id.toString(), quantity: 1 }],
+      shippingAddress,
+      paymentMethod: 'transferencia',
+      paymentMethodType: 'card',
+      couponCode: 'VIEJO10',
+      expectedTotal: 90
+    };
+
+    const removedRoutes = [
+      '/api/order',
+      '/api/order/create-payment-intent',
+      '/api/stripe/create-payment-intent'
+    ];
+    for (const route of removedRoutes) {
+      const response = await request(app)
+        .post(route)
+        .set('x-auth-token', token)
+        .send(payload);
+      expect(response.status).toBe(404);
+    }
+
+    const couponApply = await request(app)
+      .post('/api/coupon/apply/VIEJO10')
+      .set('x-auth-token', token)
+      .send({});
+    expect(couponApply.status).toBe(404);
+
+    expect(await Order.countDocuments()).toBe(ordersBefore);
+    expect((await Product.findById(product._id)).quantity).toBe(5);
+    expect((await Coupon.findById(coupon._id)).usedCount).toBe(0);
 
     const quote = await request(app)
       .post('/api/order/quote')
-      .send({ items: [{ product: product._id.toString(), quantity: 1 }], couponCode: 'PEDIDO10' })
-      .expect(200);
-
-    const created = await request(app)
-      .post('/api/order')
-      .set('x-auth-token', token)
       .send({
         items: [{ product: product._id.toString(), quantity: 1 }],
-        shippingAddress,
-        paymentMethod: 'transferencia',
-        couponCode: 'PEDIDO10',
-        expectedTotal: quote.body.totalPrice
-      })
-      .expect(201);
-
-    expect(created.body.discountAmount).toBe(10);
-    expect(created.body.totalPrice).toBe(90);
-    expect(created.body.taxPrice).toBe(15.62);
-    expect(created.body.coupon).toMatchObject({ code: 'PEDIDO10', discount: 10, type: 'percentage' });
-
-    const updatedCoupon = await Coupon.findById(coupon._id);
-    expect(updatedCoupon.usedCount).toBe(1);
-  });
-
-  test('el importe cobrado en Stripe y PayPal sale del servidor y no del navegador', async () => {
-    const product = await createProduct({ price: 100, quantity: 5 });
-    const id = product._id.toString();
-
-    const card = await request(app)
-      .post('/api/stripe/create-payment-intent')
-      .set('x-auth-token', token)
-      .send({
-        amount: 1,
-        items: [{ product: id, quantity: 1 }],
-        paymentMethodType: 'card',
-        expectedTotal: 100
+        couponCode: 'VIEJO10'
       })
       .expect(200);
-
-    expect(card.body.totalPrice).toBe(100);
-    expect(card.body.amount).toBe(10000);
-    expect(mockPaymentIntentsCreate).toHaveBeenCalledWith(expect.objectContaining({
-      amount: 10000,
-      currency: 'eur',
-      payment_method_types: ['card']
-    }));
-
-    mockPaymentIntentsCreate.mockClear();
-
-    const paypal = await request(app)
-      .post('/api/stripe/create-payment-intent')
-      .set('x-auth-token', token)
-      .send({
-        amount: 1,
-        items: [{ product: id, quantity: 1 }],
-        paymentMethodType: 'paypal'
-      })
-      .expect(200);
-    expect(paypal.body.amount).toBe(10000);
-    expect(mockPaymentIntentsCreate).toHaveBeenCalledWith(expect.objectContaining({
-      amount: 10000,
-      payment_method_types: ['paypal']
-    }));
-
-    mockPaymentIntentsCreate.mockClear();
-
-    const legacyRoute = await request(app)
-      .post('/api/order/create-payment-intent')
-      .set('x-auth-token', token)
-      .send({
-        amount: 1,
-        items: [{ product: id, quantity: 1 }],
-        expectedTotal: 100
-      })
-      .expect(200);
-    expect(legacyRoute.body.amount).toBe(10000);
-    expect(mockPaymentIntentsCreate).toHaveBeenCalledWith(expect.objectContaining({
-      amount: 10000
-    }));
-
-    mockPaymentIntentsCreate.mockClear();
-
-    const changed = await request(app)
-      .post('/api/stripe/create-payment-intent')
-      .set('x-auth-token', token)
-      .send({
-        items: [{ product: id, quantity: 1 }],
-        paymentMethodType: 'card',
-        expectedTotal: 121
-      })
-      .expect(409);
-    expect(changed.body.code).toBe('TOTAL_CHANGED');
-    expect(mockPaymentIntentsCreate).not.toHaveBeenCalled();
-
-    const cheap = await createProduct({ name: 'Producto barato', price: 0.4, quantity: 2 });
-    const below = await request(app)
-      .post('/api/stripe/create-payment-intent')
-      .set('x-auth-token', token)
-      .send({
-        items: [{ product: cheap._id.toString(), quantity: 1 }],
-        paymentMethodType: 'card',
-        expectedTotal: 0.4
-      })
-      .expect(400);
-    expect(below.body.code).toBe('BELOW_STRIPE_MINIMUM');
-    expect(mockPaymentIntentsCreate).not.toHaveBeenCalled();
+    expect(quote.body.coupon.applied).toBe(true);
+    expect(quote.body.totalPrice).toBe(90);
+    expect((await Coupon.findById(coupon._id)).usedCount).toBe(0);
   });
 
   test('un pedido antiguo conserva sus importes y su forma de pintar', async () => {

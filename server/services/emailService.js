@@ -56,6 +56,18 @@ const welcomeEmail = (userName, userEmail) => ({
 
 // Plantilla de email de confirmación de pedido
 const orderConfirmationEmail = (userName, userEmail, order) => {
+    const paymentMethods = {
+        'transferencia': '🏦 Transferencia Bancaria',
+        'contrareembolso': '💵 Contrareembolso',
+        'tarjeta': '💳 Tarjeta de Crédito/Débito',
+        'card': '💳 Tarjeta',
+        'stripe': '💳 Pago con tarjeta',
+        'paypal': 'PayPal',
+        'revolut_pay': 'Revolut Pay',
+        'apple_pay': 'Apple Pay',
+        'google_pay': 'Google Pay'
+    };
+    const paymentMethodLabel = paymentMethods[order.paymentMethod] || order.paymentMethod || '—';
     const productsHtml = order.products.map(item => `
         <tr>
             <td style="padding: 10px; border-bottom: 1px solid #e5e7eb;">${item.name}</td>
@@ -149,9 +161,7 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
 
                         <h3>Método de Pago:</h3>
                         <p style="background: white; padding: 15px; border-radius: 6px;">
-                            ${order.paymentMethod === 'tarjeta' ? '💳 Tarjeta de Crédito/Débito' : 
-                              order.paymentMethod === 'transferencia' ? '🏦 Transferencia Bancaria' : 
-                              '💵 Contrareembolso'}
+                            ${paymentMethodLabel}
                         </p>
 
                         <center>

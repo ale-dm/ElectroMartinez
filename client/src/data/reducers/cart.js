@@ -186,13 +186,37 @@ const cartSlice = createSlice({
             saveCartToStorage(state.items);
         },
 
+        removeOrderedItems: (state, action) => {
+            const ordered = Array.isArray(action.payload) ? action.payload : [];
+            const quantityByProduct = new Map();
+
+            ordered.forEach((item) => {
+                const productId = item && (item.product && item.product._id ? item.product._id : item.product);
+                const quantity = Number(item && item.quantity);
+                if (!productId || !Number.isFinite(quantity) || quantity <= 0) return;
+                const key = String(productId);
+                quantityByProduct.set(key, (quantityByProduct.get(key) || 0) + quantity);
+            });
+
+            if (quantityByProduct.size === 0) return;
+
+            state.items = state.items
+                .map((item) => {
+                    const orderedQuantity = quantityByProduct.get(String(item._id));
+                    if (!orderedQuantity) return item;
+                    return { ...item, quantity: item.quantity - orderedQuantity };
+                })
+                .filter((item) => item.quantity > 0);
+            saveCartToStorage(state.items);
+        },
+
         toggleDrawer: (state, action) => {
             state.isDrawerOpen = action.payload !== undefined ? action.payload : !state.isDrawerOpen;
         }
     }
 });
 
-export const { addToCart, removeFromCart, updateQuantity, syncCartPricing, clearCart, toggleDrawer } = cartSlice.actions;
+export const { addToCart, removeFromCart, updateQuantity, syncCartPricing, clearCart, removeOrderedItems, toggleDrawer } = cartSlice.actions;
 
 // Selectores
 export const selectCartItems = (state) => state.cart.items;

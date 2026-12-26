@@ -38,6 +38,13 @@ const notificationSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Product',
         default: null
+    },
+    // Clave única interna para avisos que deben crearse una sola vez (p. ej. pedido pagado).
+    dedupeKey: {
+        type: String,
+        unique: true,
+        sparse: true,
+        select: false
     }
 }, {
     timestamps: true

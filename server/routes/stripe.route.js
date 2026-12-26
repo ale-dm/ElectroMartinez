@@ -16,8 +16,7 @@ const {
     buildCheckoutSessionExpiresAtDate,
     buildReservedUntil,
     reserveOrderReservation,
-    releaseOrderReservation,
-    markOrderReservationReleased
+    releaseOrderReservation
 } = require('../services/reservationService');
 const { reconcileReservationWithStripe } = require('../services/reservationCleanupService');
 
@@ -217,7 +216,7 @@ const createStripeSessionForOrder = (order) => {
         },
         client_reference_id: order._id.toString(),
         customer_email: order.shippingAddress.email,
-        return_url: `${frontendUrl}/pedido-confirmado?session_id={CHECKOUT_SESSION_ID}`,
+        return_url: `${frontendUrl}/pedido-confirmado/${order._id}?session_id={CHECKOUT_SESSION_ID}`,
         submit_type: 'pay',
         locale: 'es'
     };
@@ -254,79 +253,6 @@ const normalizeShippingAddress = (input) => {
 
     return address;
 };
-
-// @route   POST api/stripe/create-payment-intent
-// @desc    Create payment intent for specific payment method (flujo anterior; se elimina en #40)
-// @access  Private
-router.post('/create-payment-intent', auth, async (req, res) => {
-    try {
-        const { items, couponCode, paymentMethodType, expectedTotal } = req.body || {};
-        const { breakdown } = await resolveCartQuote({ items, couponCode });
-
-        if (!matchesExpectedTotal(expectedTotal, breakdown)) {
-            return res.status(409).json({
-                code: 'TOTAL_CHANGED',
-                msg: 'Los precios o el total han cambiado. Revisa el resumen antes de pagar.',
-                breakdown
-            });
-        }
-
-        if (breakdown.totalCents < STRIPE_MINIMUM_CENTS) {
-            return res.status(400).json({
-                code: 'BELOW_STRIPE_MINIMUM',
-                msg: `El importe total (${breakdown.totalPrice.toFixed(2)}€) es inferior al mínimo que admite Stripe (0,50€). Revisa el cupón o elige otro método de pago.`,
-                breakdown
-            });
-        }
-
-        // Mapeo de tipos de pago específicos
-        const paymentMethodTypesMap = {
-            'card': ['card'],
-            'paypal': ['paypal'],
-            'revolut_pay': ['revolut_pay'],
-            'google_pay': ['card'],
-            'apple_pay': ['card']
-        };
-
-        const paymentMethods = paymentMethodTypesMap[paymentMethodType] || ['card'];
-        const stripe = stripeService.getStripeClient();
-
-        // Crear Payment Intent con el importe calculado por el servidor
-        const paymentIntent = await stripe.paymentIntents.create({
-            amount: breakdown.totalCents,
-            currency: 'eur',
-            payment_method_types: paymentMethods,
-            metadata: {
-                userId: req.user.id,
-                paymentMethodType: paymentMethodType || 'card'
-            }
-        });
-
-        res.json({
-            clientSecret: paymentIntent.client_secret,
-            paymentIntentId: paymentIntent.id,
-            amount: breakdown.totalCents,
-            totalPrice: breakdown.totalPrice,
-            breakdown
-        });
-    } catch (error) {
-        if (error instanceof PricingError) {
-            return res.status(error.status).json({
-                ...(error.code ? { code: error.code } : {}),
-                msg: error.message
-            });
-        }
-        if (error instanceof stripeService.StripeConfigError) {
-            console.error('Stripe no disponible:', error.code);
-            return res.status(503).json({
-                code: error.code,
-                msg: error.message
-            });
-        }
-        console.error('Error creating payment intent:', error && error.type ? error.type : 'stripe_error');
-        res.status(500).json({ msg: 'Error al crear payment intent' });
-    }
-});
 
 // @route   POST api/stripe/create-checkout-session
 // @desc    Aparta existencias y cupón, crea el pedido pendiente y una sesión de Stripe Checkout incrustada

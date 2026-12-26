@@ -7,7 +7,7 @@
 - [ ] Generate secure JWT_SECRET (32+ chars)
 - [ ] Configure MongoDB Atlas with production cluster
 - [ ] Set up Cloudinary credentials
-- [ ] Configure Stripe live keys (not test)
+- [ ] Configure Stripe test keys (demo; live keys are rejected by the server)
 - [ ] Set up Resend with verified domain
 - [ ] Configure webhook URLs
 
@@ -75,7 +75,7 @@ JWT_SECRET=your_secure_secret
 CLOUDINARY_CLOUD_NAME=...
 CLOUDINARY_API_KEY=...
 CLOUDINARY_API_SECRET=...
-STRIPE_SECRET_KEY=sk_live_...
+STRIPE_SECRET_KEY=sk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 RESEND_API_KEY=re_...
 ```
@@ -83,6 +83,7 @@ RESEND_API_KEY=re_...
 **Frontend:**
 ```env
 VITE_API_URL=https://your-api.com
+VITE_STRIPE_PUBLISHABLE_KEY=pk_test_clave_publicable_inventada_solo_ejemplo
 ```
 
 ## 📊 Post-Deployment
@@ -96,7 +97,7 @@ VITE_API_URL=https://your-api.com
 ### Stripe Configuration
 - [ ] Add webhook endpoint in Stripe Dashboard
 - [ ] Webhook URL: `https://your-api.com/api/stripe/webhook`
-- [ ] Select events: payment_intent.succeeded, payment_intent.payment_failed
+- [ ] Select events: checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, checkout.session.async_payment_failed
 - [ ] Copy webhook secret to environment variables
 
 ### Email Configuration (Resend)
