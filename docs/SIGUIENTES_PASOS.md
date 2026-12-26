@@ -9,7 +9,6 @@ Para quien coja el proyecto ahora: dónde está, qué toca primero y qué queda 
 
 ## 2. Qué toca primero
 
-- Revisar las dependencias de `client/` (DT-02).
 - Resto de #10: aplicar la tabla común (`AdminTable`) a devoluciones, categorías, marcas, cupones y ventas.
 
 ## 3. Decisiones abiertas

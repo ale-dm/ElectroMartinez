@@ -2,6 +2,13 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (dependencias del cliente sin vulnerabilidades)
+
+- Fix #66 (DT-02): actualizadas las dependencias de `client/` con avisos de `npm audit` dentro de la misma versión mayor, sin `npm audit fix --force` y sin saltos de versión mayor. Solo cambia `client/package-lock.json`: los rangos de `client/package.json` ya admitían las versiones corregidas. Directas instaladas: `axios` 1.13.2→1.23.0, `postcss` 8.5.6→8.5.35, `react-router-dom` 7.12.0→7.18.8 y `vite` 7.3.1→7.3.8.
+- Transitivas principales: `react-router` 7.12.0→7.18.8, `rollup` 4.56.0→4.71.1, `zod` 4.3.6→4.6.7, `es-toolkit` 1.44.0→1.54.0, `form-data` 4.0.5→4.0.7, `follow-redirects` 1.15.11→1.16.3, `cross-spawn` 7.0.6→7.1.2, `minimatch` 3.1.2→3.1.5, `nanoid` 3.3.11→3.3.20, `js-yaml` 4.1.1→4.3.3, `postcss-selector-parser` 6.1.2→6.1.6, `source-map-js` 1.2.1→1.3.0 y `yaml` 2.8.2→2.9.1, entre otras. Sin cambios de código de la aplicación.
+- `npm audit` antes: 26 avisos (1 bajo, 7 moderados, 16 altos, 2 críticos); `npm audit --omit=dev`, 6 (1 moderado, 5 altos). Después: 0 avisos en ambos. Sin avisos que justificar.
+- Comprobado: `npm ci` limpio en `client/` con Node 22 (CI), `(cd client && nice -n 19 npm run build)` en verde y `vite preview` sin errores de página; el CSS compilado es idéntico byte a byte al de antes (`index-CQZi66sB.css`, 55,71 kB) y solo cambia el hash del JS. Con `agent-browser` contra `vite preview`: `/shop` y `/carrito` cargan al recargar, navegar a `/favoritos` y volver atrás mantiene `/shop`, y recargar conserva la ruta. Sin backend las llamadas a la API fallan con `Network Error`, como antes. Prueba manual apuntada en `docs/planificacion/TAREAS.md` (T-51).
+
 ## 2026-12-26 (dependencias del servidor sin vulnerabilidades graves)
 
 - Fix #63 (DT-01): actualizadas las dependencias de `server/` con avisos de `npm audit` dentro de la misma versión mayor: `body-parser` 2.2.2→2.4.0, `express-rate-limit` 8.2.1→8.7.6, `lodash` 4.17.23→4.18.1, `mongoose` 9.1.5→9.13.6, `morgan` 1.10.1→1.12.1, `multer` 2.0.2→2.5.0 y `resend` 6.8.0→6.51.2; en desarrollo, `jest` 30.2.0→30.5.2 y `mongodb-memory-server` 11.3.0→12.1.0. Sin cambios de código de la aplicación.
