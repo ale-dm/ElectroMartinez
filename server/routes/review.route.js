@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Review = require('../models/Review');
 const Product = require('../models/Product');
@@ -31,6 +32,17 @@ router.post('/', auth, async (req, res) => {
         // Validar campos
         if (!product || !rating || !title || !comment) {
             return res.status(400).json({ msg: 'Todos los campos son obligatorios' });
+        }
+
+        if (
+            typeof product !== 'string' ||
+            !mongoose.Types.ObjectId.isValid(product) ||
+            typeof rating !== 'number' ||
+            !Number.isFinite(rating) ||
+            typeof title !== 'string' ||
+            typeof comment !== 'string'
+        ) {
+            return res.status(400).json({ msg: 'Datos de reseña no válidos' });
         }
 
         if (rating < 1 || rating > 5) {
@@ -107,8 +119,14 @@ router.put('/:id', auth, async (req, res) => {
         }
 
         // Actualizar campos
+        if (
+            (title !== undefined && title !== null && typeof title !== 'string') ||
+            (comment !== undefined && comment !== null && typeof comment !== 'string')
+        ) {
+            return res.status(400).json({ msg: 'Datos de reseña no válidos' });
+        }
         if (rating !== undefined) {
-            if (rating < 1 || rating > 5) {
+            if (typeof rating !== 'number' || !Number.isFinite(rating) || rating < 1 || rating > 5) {
                 return res.status(400).json({ msg: 'La calificación debe estar entre 1 y 5' });
             }
             review.rating = rating;

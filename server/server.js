@@ -4,7 +4,6 @@ const cors = require('cors');
 const compression = require('compression');
 const bodyParser = require('body-parser');
 const helmet = require('helmet');
-const mongoSanitize = require('express-mongo-sanitize');
 
 const app = express();
 
@@ -32,16 +31,6 @@ app.use(cors({
         : 'http://localhost:5173',
     credentials: true
 }));
-
-// Seguridad: Sanitizar datos para prevenir NoSQL injection
-// NOTA: Temporalmente deshabilitado por incompatibilidad con Express 5
-// Alternativa: Validación manual en controladores con express-validator
-// app.use(mongoSanitize({
-//     replaceWith: '_',
-//     onSanitize: ({ req, key }) => {
-//         console.warn(`⚠️ Intento de NoSQL injection detectado en ${req.path}: ${key}`);
-//     }
-// }));
 
 // Importar limiters de seguridad
 const { generalLimiter, publicLimiter } = require('./middleware/security');

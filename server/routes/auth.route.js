@@ -37,6 +37,12 @@ router.post('/register', registerLimiter, [
 
     const { name, email, password } = req.body;
 
+    if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({
+            errors: [{ msg: 'Datos de registro no válidos' }]
+        });
+    }
+
     try {
         // Check if user exists
         let user = await User.findOne({ email });
@@ -109,6 +115,12 @@ router.post('/login', authLimiter, [
 
     const { email, password } = req.body;
 
+    if (typeof email !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({
+            errors: [{ msg: 'Invalid Credentials' }]
+        });
+    }
+
     try {
         // Check if user exists
         let user = await User.findOne({ email });
@@ -163,6 +175,14 @@ router.put('/profile', auth, [
 
     const { name, email, phone } = req.body;
 
+    if (
+        (name !== undefined && typeof name !== 'string') ||
+        (email !== undefined && typeof email !== 'string') ||
+        (phone !== undefined && typeof phone !== 'string')
+    ) {
+        return res.status(400).json({ error: 'Datos de perfil no válidos' });
+    }
+
     try {
         let user = await User.findById(req.user.id);
         if (!user) {
@@ -207,6 +227,10 @@ router.put('/change-password', auth, [
     }
 
     const { currentPassword, newPassword } = req.body;
+
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+        return res.status(400).json({ error: 'Datos de contraseña no válidos' });
+    }
 
     try {
         const user = await User.findById(req.user.id);

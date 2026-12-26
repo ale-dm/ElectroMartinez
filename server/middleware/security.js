@@ -1,4 +1,4 @@
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 // Rate limiting general para todas las rutas
 const generalLimiter = rateLimit({

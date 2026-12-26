@@ -255,6 +255,13 @@ router.put('/:id/status', [auth, adminAuth], async (req, res) => {
     try {
         const { orderStatus, trackingNumber } = req.body || {};
 
+        if (
+            (orderStatus !== undefined && orderStatus !== null && typeof orderStatus !== 'string') ||
+            (trackingNumber !== undefined && trackingNumber !== null && typeof trackingNumber !== 'string')
+        ) {
+            return res.status(400).json({ msg: 'Datos del pedido no válidos' });
+        }
+
         if (orderStatus === 'cancelado') {
             try {
                 const result = await cancelOrder(req.params.id);

@@ -24,14 +24,31 @@ const isAdmin = async (req, res, next) => {
     }
 };
 
+const hasMongoOperatorKey = (value) => {
+    if (Array.isArray(value)) return value.some(hasMongoOperatorKey);
+    if (!value || typeof value !== 'object') return false;
+    return Object.keys(value).some((key) => (
+        key.startsWith('$') ||
+        key.includes('.') ||
+        hasMongoOperatorKey(value[key])
+    ));
+};
+
+const isPlainCouponBody = (body) => (
+    body &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    !hasMongoOperatorKey(body)
+);
+
 // @route   POST /api/coupon/validate
 // @desc    Validar cupón
 // @access  Public
 router.post('/validate', async (req, res) => {
     try {
-        const { code, subtotal } = req.body;
+        const { code, subtotal } = req.body || {};
 
-        if (!code || !subtotal) {
+        if (typeof code !== 'string' || !code || !subtotal || typeof subtotal === 'object' || typeof subtotal === 'boolean' || !Number.isFinite(Number(subtotal))) {
             return res.status(400).json({
                 success: false,
                 message: 'Código y subtotal son obligatorios'
@@ -117,6 +134,13 @@ router.get('/admin', auth, isAdmin, async (req, res) => {
 // @access  Private/Admin
 router.post('/admin', auth, isAdmin, async (req, res) => {
     try {
+        if (!isPlainCouponBody(req.body)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Datos del cupón no válidos'
+            });
+        }
+
         const couponData = {
             ...req.body,
             createdBy: req.user._id
@@ -184,6 +208,13 @@ router.get('/admin/:id', auth, isAdmin, async (req, res) => {
 // @access  Private/Admin
 router.put('/admin/:id', auth, isAdmin, async (req, res) => {
     try {
+        if (!isPlainCouponBody(req.body)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Datos del cupón no válidos'
+            });
+        }
+
         let coupon = await Coupon.findById(req.params.id);
 
         if (!coupon) {
