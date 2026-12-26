@@ -7,7 +7,7 @@ const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KE
 const welcomeEmail = (userName, userEmail) => ({
     from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
     to: userEmail,
-    subject: '¡Bienvenido a ElectroMartinez! 🎉',
+    subject: '¡Bienvenido a ElectroMartinez!',
     html: `
         <!DOCTYPE html>
         <html>
@@ -31,10 +31,10 @@ const welcomeEmail = (userName, userEmail) => ({
                     <p>Gracias por registrarte en ElectroMartinez. Tu cuenta ha sido creada exitosamente.</p>
                     <p>Ahora puedes disfrutar de:</p>
                     <ul>
-                        <li>✅ Compras rápidas y seguras</li>
-                        <li>✅ Seguimiento de tus pedidos</li>
-                        <li>✅ Lista de favoritos</li>
-                        <li>✅ Ofertas exclusivas</li>
+                        <li>Compras rápidas y seguras</li>
+                        <li>Seguimiento de tus pedidos</li>
+                        <li>Lista de favoritos</li>
+                        <li>Ofertas exclusivas</li>
                     </ul>
                     <center>
                         <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/shop" class="button">
@@ -42,7 +42,7 @@ const welcomeEmail = (userName, userEmail) => ({
                         </a>
                     </center>
                     <p>Si tienes alguna pregunta, no dudes en contactarnos.</p>
-                    <p>¡Felices compras! 🛒</p>
+                    <p>¡Felices compras!</p>
                 </div>
                 <div class="footer">
                     <p>ElectroMartinez - Los mejores electrodomésticos a los mejores precios</p>
@@ -57,11 +57,11 @@ const welcomeEmail = (userName, userEmail) => ({
 // Plantilla de email de confirmación de pedido
 const orderConfirmationEmail = (userName, userEmail, order) => {
     const paymentMethods = {
-        'transferencia': '🏦 Transferencia Bancaria',
-        'contrareembolso': '💵 Contrareembolso',
-        'tarjeta': '💳 Tarjeta de Crédito/Débito',
-        'card': '💳 Tarjeta',
-        'stripe': '💳 Pago con tarjeta',
+        'transferencia': 'Transferencia Bancaria',
+        'contrareembolso': 'Contrareembolso',
+        'tarjeta': 'Tarjeta de Crédito/Débito',
+        'card': 'Tarjeta',
+        'stripe': 'Pago con tarjeta',
         'paypal': 'PayPal',
         'revolut_pay': 'Revolut Pay',
         'apple_pay': 'Apple Pay',
@@ -105,7 +105,7 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
     return {
         from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
         to: userEmail,
-        subject: `Confirmación de Pedido #${order.orderNumber} ✅`,
+        subject: `Confirmación de Pedido #${order.orderNumber}`,
         html: `
             <!DOCTYPE html>
             <html>
@@ -125,7 +125,7 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
             <body>
                 <div class="container">
                     <div class="header">
-                        <h1>✅ ¡Pedido Confirmado!</h1>
+                        <h1>¡Pedido Confirmado!</h1>
                     </div>
                     <div class="content">
                         <p>Hola <strong>${userName}</strong>,</p>
@@ -171,7 +171,7 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
                         </center>
 
                         <p>Te mantendremos informado sobre el estado de tu pedido.</p>
-                        <p>¡Gracias por confiar en ElectroMartinez! 🎉</p>
+                        <p>¡Gracias por confiar en ElectroMartinez!</p>
                     </div>
                     <div class="footer">
                         <p>ElectroMartinez - Los mejores electrodomésticos</p>
@@ -187,19 +187,19 @@ const orderConfirmationEmail = (userName, userEmail, order) => {
 // Plantilla de email de cambio de estado de pedido
 const orderStatusEmail = (userName, userEmail, orderNumber, oldStatus, newStatus) => {
     const statusMessages = {
-        'confirmado': { emoji: '✅', message: 'Tu pedido ha sido confirmado y está siendo preparado.' },
-        'procesando': { emoji: '📦', message: 'Tu pedido está siendo procesado en nuestro almacén.' },
-        'enviado': { emoji: '🚚', message: 'Tu pedido ha sido enviado y está en camino.' },
-        'entregado': { emoji: '🎉', message: '¡Tu pedido ha sido entregado! Esperamos que lo disfrutes.' },
-        'cancelado': { emoji: '❌', message: 'Tu pedido ha sido cancelado. Si tienes dudas, contáctanos.' }
+        'confirmado': { message: 'Tu pedido ha sido confirmado y está siendo preparado.' },
+        'procesando': { message: 'Tu pedido está siendo procesado en nuestro almacén.' },
+        'enviado': { message: 'Tu pedido ha sido enviado y está en camino.' },
+        'entregado': { message: '¡Tu pedido ha sido entregado! Esperamos que lo disfrutes.' },
+        'cancelado': { message: 'Tu pedido ha sido cancelado. Si tienes dudas, contáctanos.' }
     };
 
-    const statusInfo = statusMessages[newStatus] || { emoji: '📋', message: 'El estado de tu pedido ha cambiado.' };
+    const statusInfo = statusMessages[newStatus] || { message: 'El estado de tu pedido ha cambiado.' };
 
     return {
         from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
         to: userEmail,
-        subject: `${statusInfo.emoji} Actualización de Pedido #${orderNumber}`,
+        subject: `Actualización de Pedido #${orderNumber}`,
         html: `
             <!DOCTYPE html>
             <html>
@@ -217,7 +217,7 @@ const orderStatusEmail = (userName, userEmail, orderNumber, oldStatus, newStatus
             <body>
                 <div class="container">
                     <div class="header">
-                        <h1>${statusInfo.emoji} Actualización de Pedido</h1>
+                        <h1>Actualización de Pedido</h1>
                     </div>
                     <div class="content">
                         <p>Hola <strong>${userName}</strong>,</p>
@@ -289,7 +289,7 @@ const returnConfirmationEmail = (userName, userEmail, returnRequest) => {
     return {
         from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
         to: userEmail,
-        subject: `Solicitud de Devolución ${returnRequest.returnNumber} 📦`,
+        subject: `Solicitud de Devolución ${returnRequest.returnNumber}`,
         html: `
             <!DOCTYPE html>
             <html>
@@ -309,7 +309,7 @@ const returnConfirmationEmail = (userName, userEmail, returnRequest) => {
             <body>
                 <div class="container">
                     <div class="header">
-                        <h1>📦 Solicitud de Devolución Recibida</h1>
+                        <h1>Solicitud de Devolución Recibida</h1>
                     </div>
                     <div class="content">
                         <p>Hola <strong>${userName}</strong>,</p>
@@ -365,43 +365,37 @@ const returnConfirmationEmail = (userName, userEmail, returnRequest) => {
 const returnStatusEmail = (userName, userEmail, returnNumber, newStatus, additionalInfo = {}) => {
     const statusMessages = {
         'aprobada': { 
-            emoji: '✅', 
             message: 'Tu devolución ha sido aprobada. Por favor, envía los productos siguiendo las instrucciones.',
             color: '#10b981'
         },
         'recibida': { 
-            emoji: '📬', 
             message: 'Hemos recibido los productos de tu devolución. Procederemos a inspeccionarlos.',
             color: '#3b82f6'
         },
         'inspeccion': { 
-            emoji: '🔍', 
             message: 'Estamos inspeccionando los productos. Te informaremos del resultado pronto.',
             color: '#f59e0b'
         },
         'reembolsada': { 
-            emoji: '💰', 
             message: `¡Tu reembolso ha sido procesado! Recibirás ${additionalInfo.refundAmount?.toFixed(2) || 'el importe'} € en tu método de pago original.`,
             color: '#10b981'
         },
         'rechazada': { 
-            emoji: '❌', 
             message: `Tu devolución ha sido rechazada. Motivo: ${additionalInfo.rejectReason || 'No especificado'}`,
             color: '#ef4444'
         },
         'cancelada': { 
-            emoji: '🚫', 
             message: 'Tu solicitud de devolución ha sido cancelada.',
             color: '#6b7280'
         }
     };
 
-    const statusInfo = statusMessages[newStatus] || { emoji: '📋', message: 'El estado de tu devolución ha cambiado.', color: '#6366f1' };
+    const statusInfo = statusMessages[newStatus] || { message: 'El estado de tu devolución ha cambiado.', color: '#6366f1' };
 
     return {
         from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
         to: userEmail,
-        subject: `${statusInfo.emoji} Actualización Devolución ${returnNumber}`,
+        subject: `Actualización Devolución ${returnNumber}`,
         html: `
             <!DOCTYPE html>
             <html>
@@ -419,7 +413,7 @@ const returnStatusEmail = (userName, userEmail, returnNumber, newStatus, additio
             <body>
                 <div class="container">
                     <div class="header">
-                        <h1>${statusInfo.emoji} Actualización de Devolución</h1>
+                        <h1>Actualización de Devolución</h1>
                     </div>
                     <div class="content">
                         <p>Hola <strong>${userName}</strong>,</p>
@@ -437,14 +431,14 @@ const returnStatusEmail = (userName, userEmail, returnNumber, newStatus, additio
 
                         ${newStatus === 'aprobada' && additionalInfo.returnLabel ? `
                             <div style="background: #dbeafe; padding: 15px; border-radius: 6px; margin: 20px 0;">
-                                <h4 style="margin: 0 0 10px 0;">📋 Instrucciones de Envío:</h4>
+                                <h4 style="margin: 0 0 10px 0;">Instrucciones de Envío:</h4>
                                 <p style="margin: 0;">Descarga la etiqueta de devolución desde tu cuenta y pégala en el paquete.</p>
                             </div>
                         ` : ''}
 
                         ${newStatus === 'reembolsada' ? `
                             <div style="background: #d1fae5; padding: 15px; border-radius: 6px; margin: 20px 0;">
-                                <h4 style="margin: 0 0 10px 0;">💳 Detalles del Reembolso:</h4>
+                                <h4 style="margin: 0 0 10px 0;">Detalles del Reembolso:</h4>
                                 <p style="margin: 0;">
                                     Importe: <strong>${additionalInfo.refundAmount?.toFixed(2) || 'N/A'}€</strong><br>
                                     Método: ${additionalInfo.refundMethod || 'Método de pago original'}
@@ -474,7 +468,7 @@ const returnStatusEmail = (userName, userEmail, returnNumber, newStatus, additio
 const invoiceEmail = (userName, userEmail, orderNumber) => ({
     from: process.env.EMAIL_FROM || 'ElectroMartinez <onboarding@resend.dev>',
     to: userEmail,
-    subject: `Factura del Pedido #${orderNumber} 📄`,
+    subject: `Factura del Pedido #${orderNumber}`,
     html: `
         <!DOCTYPE html>
         <html>
@@ -491,7 +485,7 @@ const invoiceEmail = (userName, userEmail, orderNumber) => ({
         <body>
             <div class="container">
                 <div class="header">
-                    <h1>📄 Tu Factura</h1>
+                    <h1>Tu Factura</h1>
                 </div>
                 <div class="content">
                     <p>Hola <strong>${userName}</strong>,</p>

@@ -218,12 +218,12 @@ router.get('/', [auth, adminAuth], async (req, res) => {
 });
 
 const statusMessages = {
-    'pendiente': '⏳ Tu pedido está pendiente',
-    'confirmado': '✅ Tu pedido ha sido confirmado',
-    'procesando': '📦 Tu pedido está siendo preparado',
-    'enviado': '🚚 Tu pedido ha sido enviado',
-    'entregado': '🎉 Tu pedido ha sido entregado',
-    'cancelado': '❌ Tu pedido ha sido cancelado'
+    'pendiente': 'Tu pedido está pendiente',
+    'confirmado': 'Tu pedido ha sido confirmado',
+    'procesando': 'Tu pedido está siendo preparado',
+    'enviado': 'Tu pedido ha sido enviado',
+    'entregado': 'Tu pedido ha sido entregado',
+    'cancelado': 'Tu pedido ha sido cancelado'
 };
 
 const sendOrderStatusNotifications = async (order, oldStatus, newStatus, trackingNumber) => {

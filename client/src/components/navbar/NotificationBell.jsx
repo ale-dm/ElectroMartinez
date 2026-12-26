@@ -4,6 +4,10 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { URLDevelopment } from '../../helpers/URL';
 
+const LEADING_EMOJI_RE = /^(?:(?:\p{Emoji_Presentation}|\p{So})\p{Mn}*)+\s*/u;
+
+const stripLeadingEmoji = (text) => String(text || '').replace(LEADING_EMOJI_RE, '');
+
 const NotificationBell = ({ isAuth }) => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -197,14 +201,14 @@ const NotificationBell = ({ isAuth }) => {
                       }`}>
                         <span className={`material-symbols-outlined ${
                           !notification.isRead ? 'text-dark' : 'text-gray-600'
-                        }`} style={{ fontSize: '20px' }}>
+                        }`} style={{ fontSize: '20px' }} aria-hidden='true'>
                           {getNotificationIcon(notification.type)}
                         </span>
                       </div>
                       
                       <div className='flex-1 min-w-0'>
                         <p className='font-bold text-secondary text-sm mb-1'>
-                          {notification.title}
+                          {stripLeadingEmoji(notification.title) || notification.title}
                         </p>
                         <p className='text-gray-600 text-sm mb-2'>
                           {notification.message}
