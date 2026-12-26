@@ -2,6 +2,14 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-26 (servidor: sin aviso de express-rate-limit y dependencias sin uso)
+
+- Fix #65: `server/middleware/security.js` usa la exportación con nombre `{ rateLimit }` de `express-rate-limit`; el servidor arranca sin `WRN_ERL_DEPRECATED_DEFAULT_EXPORT` y los límites de peticiones siguen aplicándose (test de `registerLimiter`: tres peticiones pasan y la cuarta responde 429).
+- `formidable` y `express-mongo-sanitize` salen de las dependencias declaradas en `server/package.json` y de la raíz de `server/package-lock.json`; `server/server.js` ya no importa `express-mongo-sanitize` ni conserva su middleware comentado. `formidable` queda en el lock solo como transitiva de desarrollo de `supertest` → `superagent`. `npm ci` limpio en `server/`.
+- Revisadas las entradas que llegan a consultas sin el sanitizador: inicio de sesión, registro, perfil y cambio de contraseña; validación y panel de cupones; pedidos, devoluciones y administración; reseñas y nombre de categoría/marca. Se validan tipos antes de la consulta en login/registro/perfil/contraseña, cupones (validación pública y cuerpo de administración, rechazando claves de operador `$`/`.`), reseñas (producto como ObjectId válido), filtro de estado de devoluciones y estado/seguimiento de pedidos; el panel de cupones rechaza además operadores de actualización. No hay ruta de recuperación de contraseña en el servidor.
+- Pruebas nuevas: `server/__tests__/security.test.js` (2: carga sin el aviso y bloqueo 429 del limitador) y `server/__tests__/input-validation.test.js` (5: login con objeto operador/array y login válido, registro/perfil, cupones, reseñas y administración de devoluciones/pedidos).
+- Comprobado: `npm ci` limpio en `server/`, `(cd server && nice -n 19 npm test)` con 18 suites y 167 pruebas en verde y `(cd client && nice -n 19 npm run build)` en verde. Prueba manual apuntada en `docs/planificacion/TAREAS.md` (T-52).
+
 ## 2026-12-26 (dependencias del cliente sin vulnerabilidades)
 
 - Fix #66 (DT-02): actualizadas las dependencias de `client/` con avisos de `npm audit` dentro de la misma versión mayor, sin `npm audit fix --force` y sin saltos de versión mayor. Solo cambia `client/package-lock.json`: los rangos de `client/package.json` ya admitían las versiones corregidas. Directas instaladas: `axios` 1.13.2→1.23.0, `postcss` 8.5.6→8.5.35, `react-router-dom` 7.12.0→7.18.8 y `vite` 7.3.1→7.3.8.

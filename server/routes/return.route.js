@@ -333,6 +333,10 @@ router.get('/:id/label', auth, async (req, res) => {
 router.get('/admin/all', [auth, adminAuth], async (req, res) => {
     try {
         const { status, page = 1, limit = 20 } = req.query;
+
+        if (status !== undefined && (typeof status !== 'string' || !isReturnStatus(status))) {
+            return res.status(400).json({ message: 'Estado de devolución no válido' });
+        }
         
         const query = {};
         if (status) query.status = status;

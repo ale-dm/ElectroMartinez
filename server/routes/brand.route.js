@@ -12,7 +12,7 @@ const cloudinary = require('cloudinary').v2;
 // @desc    Create Brand
 // @access  Private Admin
 router.post('/', auth, adminAuth, upload.single('image'), upload.handleError(1), [
-    check('name', 'Name is required').trim().not().isEmpty()
+    check('name', 'Name is required').isString().trim().not().isEmpty()
 ], async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -102,6 +102,10 @@ router.put('/:brandId', auth, adminAuth, upload.single('image'), upload.handleEr
     const { name, description, website, order, isActive, removeImage } = req.body;
     
     try {
+        if (name !== undefined && name !== null && typeof name !== 'string') {
+            return res.status(400).json({ error: 'Datos de marca no válidos' });
+        }
+
         const brand = req.brand;
 
         if (name) brand.name = name;

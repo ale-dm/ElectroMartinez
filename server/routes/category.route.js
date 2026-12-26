@@ -12,7 +12,7 @@ const cloudinary = require('cloudinary').v2;
 // @desc    Create Category
 // @access  Private Admin
 router.post('/', auth, adminAuth, upload.single('image'), upload.handleError(1), [
-    check('name', 'Name is required').trim().not().isEmpty()
+    check('name', 'Name is required').isString().trim().not().isEmpty()
 ], async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -126,6 +126,13 @@ router.put('/:categoryId', auth, adminAuth, upload.single('image'), upload.handl
     let category = req.category;
     
     const { name, description, parent, order, isActive, removeImage } = req.body;
+
+    if (
+        (name !== undefined && name !== null && typeof name !== 'string') ||
+        (parent !== undefined && parent !== null && typeof parent !== 'string')
+    ) {
+        return res.status(400).json({ error: 'Datos de categoría no válidos' });
+    }
     
     if (name) category.name = name.trim();
     if (description !== undefined) category.description = description;
