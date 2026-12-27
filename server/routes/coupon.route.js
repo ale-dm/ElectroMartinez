@@ -3,6 +3,15 @@ const router = express.Router();
 const Coupon = require('../models/Coupon');
 const auth = require('../middleware/auth');
 const User = require('../models/User');
+const { validateCouponDiscountValue } = require('../services/pricingService');
+
+const validationErrorMessage = (error) => {
+    if (error && error.name === 'ValidationError' && error.errors) {
+        const first = Object.values(error.errors)[0];
+        if (first && first.message) return first.message;
+    }
+    return null;
+};
 
 // Middleware para verificar si es admin
 const isAdmin = async (req, res, next) => {
@@ -141,6 +150,15 @@ router.post('/admin', auth, isAdmin, async (req, res) => {
             });
         }
 
+        const couponType = req.body.type === undefined ? 'percentage' : req.body.type;
+        const discountCheck = validateCouponDiscountValue(couponType, req.body.discount);
+        if (!discountCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                message: discountCheck.message
+            });
+        }
+
         const couponData = {
             ...req.body,
             createdBy: req.user._id
@@ -164,10 +182,17 @@ router.post('/admin', auth, isAdmin, async (req, res) => {
             });
         }
 
+        const validationMessage = validationErrorMessage(error);
+        if (validationMessage) {
+            return res.status(400).json({
+                success: false,
+                message: validationMessage
+            });
+        }
+
         res.status(500).json({
             success: false,
-            message: 'Error al crear el cupón',
-            error: error.message
+            message: 'Error al crear el cupón'
         });
     }
 });
@@ -224,14 +249,18 @@ router.put('/admin/:id', auth, isAdmin, async (req, res) => {
             });
         }
 
-        coupon = await Coupon.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            {
-                new: true,
-                runValidators: true
-            }
-        );
+        const couponType = req.body.type === undefined ? coupon.type : req.body.type;
+        const nextDiscount = req.body.discount === undefined ? coupon.discount : req.body.discount;
+        const discountCheck = validateCouponDiscountValue(couponType, nextDiscount);
+        if (!discountCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                message: discountCheck.message
+            });
+        }
+
+        coupon.set(req.body);
+        await coupon.save();
 
         res.json({
             success: true,
@@ -241,10 +270,25 @@ router.put('/admin/:id', auth, isAdmin, async (req, res) => {
 
     } catch (error) {
         console.error('Error actualizando cupón:', error);
+
+        if (error.code === 11000) {
+            return res.status(400).json({
+                success: false,
+                message: 'Ya existe un cupón con ese código'
+            });
+        }
+
+        const validationMessage = validationErrorMessage(error);
+        if (validationMessage) {
+            return res.status(400).json({
+                success: false,
+                message: validationMessage
+            });
+        }
+
         res.status(500).json({
             success: false,
-            message: 'Error al actualizar el cupón',
-            error: error.message
+            message: 'Error al actualizar el cupón'
         });
     }
 });
