@@ -81,6 +81,9 @@ STRIPE_WEBHOOK_SECRET=whsec_secreto_inventado_solo_ejemplo
 RESEND_API_KEY=re_tu_api_key
 # Correo que recibe los mensajes del formulario de contacto (dirección inventada de ejemplo)
 CONTACT_EMAIL=contacto@example.com
+
+# Proxies delante del servidor: número exacto (entero >= 0; nunca true)
+TRUST_PROXY=0
 ```
 
 ### 3. Configurar Frontend
@@ -327,6 +330,9 @@ RESEND_API_KEY=re_xxxxx
 # Correo que recibe los mensajes del formulario de contacto
 CONTACT_EMAIL=contacto@example.com
 
+# Proxies delante del servidor: número exacto (entero >= 0; nunca true)
+TRUST_PROXY=0
+
 NODE_ENV=production
 ```
 
@@ -354,6 +360,7 @@ Asegúrate de configurar todas las variables en tu servicio de hosting:
 - `STRIPE_WEBHOOK_SECRET` - Secret del webhook de Stripe (`/api/stripe/webhook`)
 - `RESEND_API_KEY` - API key de Resend con dominio verificado
 - `CONTACT_EMAIL` - Correo que recibe los mensajes del formulario de contacto (`/contacto`)
+- `TRUST_PROXY` - Número exacto de proxies delante del servidor, como entero mayor o igual que 0 (nunca `true`): `0` o sin configurar si el servidor está expuesto directamente, `1` con un nginx delante, `2` si hay dos saltos (por ejemplo CDN y nginx). Si falta, está vacía o no es un entero válido, el servidor no confía en `X-Forwarded-For` y lo avisa al arrancar sin mostrar el valor. Para comprobarlo, arranca con el número puesto y verifica que dos visitantes desde redes distintas tienen cupos de peticiones separados y que añadir entradas falsas a `X-Forwarded-For` delante de la que pone el proxy no da otro cupo; si se queda corto, todos comparten cupo, y si se pone de más, se puede falsear la IP.
 
 En Vercel (frontend) configura además `VITE_API_URL` y `VITE_STRIPE_PUBLISHABLE_KEY` con una clave publicable de prueba (`pk_test_...`).
 
