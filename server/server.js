@@ -11,6 +11,9 @@ require('dotenv').config({
     path: './config/index.env'
 });
 
+const { applyTrustProxy } = require('./config/trustProxy');
+applyTrustProxy(app);
+
 // MongoDB
 const connectDB = require('./config/db');
 connectDB();

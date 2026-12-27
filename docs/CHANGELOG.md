@@ -2,6 +2,13 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-27 (servidor: cupos por visitante detrás de un proxy)
+
+- Fix #71: `server/server.js` configura `trust proxy` según la variable `TRUST_PROXY` con `server/config/trustProxy.js`; sin ella o con un valor no válido no se confía en cabeceras de proxy (igual que antes), y nunca se acepta `true`. Valores válidos: entero exacto de proxies delante (≥ 1), o `0`/ausente para ninguno; vacía, negativa, con decimales, `true` o texto se ignoran avisando en el registro con un mensaje fijo sin mostrar el valor. Con el número exacto, `express-rate-limit` usa la IP que pone el proxy (la entrada más a la derecha de `X-Forwarded-For`), así que dos visitantes tienen cupos separados y las entradas añadidas por el navegador no sirven para saltarse el límite. No cambian los límites ni el resto de la seguridad.
+- Configuración documentada en `server/config/index.env.example`, `server/.env.example` y `README.md` (qué número poner según los proxies y cómo comprobarlo).
+- Pruebas nuevas: `server/__tests__/trust-proxy.test.js` (11: interpretación de valores, casos raros con aviso sin datos sensibles, y con la app real de `server.js` con `TRUST_PROXY=1`: cupos separados para dos IP y `X-Forwarded-For` falseado sin efecto) y `server/__tests__/trust-proxy-default.test.js` (2: app real sin la variable, no confía en cabeceras, avisa y todas las IP falsas comparten cupo).
+- Comprobado: `(cd server && nice -n 19 npm test)` con 21 suites y 190 pruebas en verde y `(cd client && nice -n 19 npm run build)` en verde. Pruebas manuales apuntadas en `docs/planificacion/TAREAS.md` (T-57). `docs/SIGUIENTES_PASOS.md` no listaba #71, sin cambios.
+
 ## 2026-12-27 (cupones: porcentaje con decimales y tabla sin desbordes)
 
 - Fix #69: el formulario de cupones del panel admite porcentajes con hasta dos decimales (`step='0.01'`, mínimo 0,01 y máximo 100) y valida en el cliente con mensajes claros para 0, negativos, más de 100 y más de dos decimales; al editar un cupón con 15,5 % se muestra y guarda bien. Código y descripción llevan `maxLength` (20 y 200) como el modelo.
