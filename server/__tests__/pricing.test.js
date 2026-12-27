@@ -241,6 +241,50 @@ describe('Precios, IVA, rebajas y cupones', () => {
     expect(conTope.totalPrice).toBe(17.99);
   });
 
+  test('aplica un cupón porcentual con decimales y redondea el descuento y el total a céntimos', async () => {
+    const product = await createProduct({ price: 19.99, quantity: 5 });
+    const manana = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const decimal = await Coupon.create({
+      code: 'DEC15',
+      discount: 15.5,
+      type: 'percentage',
+      expiryDate: manana,
+      isActive: true
+    });
+
+    const quote = await request(app)
+      .post('/api/order/quote')
+      .send({ items: [{ product: product._id.toString(), quantity: 1 }], couponCode: 'dec15' })
+      .expect(200);
+
+    expect(quote.body.itemsPrice).toBe(19.99);
+    expect(quote.body.discountAmount).toBe(3.1);
+    expect(quote.body.discountAmountCents).toBe(310);
+    expect(quote.body.totalPrice).toBe(16.89);
+    expect(quote.body.totalCents).toBe(1689);
+    expect(quote.body.coupon).toMatchObject({ applied: true, code: 'DEC15', discount: 15.5 });
+
+    const validacion = await request(app)
+      .post('/api/coupon/validate')
+      .send({ code: 'DEC15', subtotal: 19.99 })
+      .expect(200);
+    expect(validacion.body.coupon.discount).toBe(15.5);
+    expect(validacion.body.discountAmount).toBe(3.1);
+
+    const descuento = calculateCouponDiscount(decimal, toCents(19.99));
+    expect(descuento.discountCents).toBe(310);
+    expect(descuento.message).toBe('Cupón aplicado: -3.10€');
+
+    const total = calculateTotals({
+      items: [{ product: { _id: 'p', name: 'P', price: 19.99, quantity: 1 }, quantity: 1 }],
+      coupon: decimal,
+      couponCode: 'DEC15'
+    });
+    expect(total.discountAmountCents).toBe(310);
+    expect(total.totalCents).toBe(1689);
+    expect(total.totalPrice).toBe(16.89);
+  });
+
   test('calcula el cupón sobre el precio con IVA y cubre cupón inválido, caducado, agotado y mínimo', async () => {
     const product = await createProduct({ price: 100, quantity: 20 });
     const manana = new Date(Date.now() + 24 * 60 * 60 * 1000);

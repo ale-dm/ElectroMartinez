@@ -267,6 +267,30 @@ describe('Stripe Checkout incrustado y webhook', () => {
         expect(emailService.sendEmail).not.toHaveBeenCalled();
     });
 
+    test('cobra en Stripe el importe redondeado de un cupón porcentual con decimales', async () => {
+        const product = await createProduct({ price: 19.99, quantity: 5 });
+        await createCoupon({ code: 'DEC15', discount: 15.5 });
+
+        const response = await createCheckout(product, {
+            couponCode: 'DEC15',
+            expectedTotal: 16.89
+        }).expect(200);
+
+        expect(response.body.amount).toBe(1689);
+        expect(response.body.totalPrice).toBe(16.89);
+        expect(response.body.breakdown.discountAmount).toBe(3.1);
+        expect(response.body.breakdown.discountAmountCents).toBe(310);
+
+        const params = stripeService.createCheckoutSession.mock.calls[0][0];
+        expect(params.line_items[0].price_data.unit_amount).toBe(1689);
+
+        const order = await Order.findById(response.body.orderId);
+        expect(order.itemsPrice).toBe(19.99);
+        expect(order.discountAmount).toBe(3.1);
+        expect(order.totalPrice).toBe(16.89);
+        expect(order.coupon.discount).toBe(15.5);
+    });
+
     test('ignora precios, totales y descuentos que manda el navegador', async () => {
         const product = await createProduct({ price: 100, quantity: 5 });
         await createCoupon({ code: 'DIEZ', discount: 10 });

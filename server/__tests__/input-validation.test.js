@@ -126,6 +126,81 @@ describe('Validación de tipos en entradas que van a consultas (#65)', () => {
         expect(unchanged.discount).toBe(10);
     });
 
+    test('cupones: aceptan porcentajes con hasta dos decimales y rechazan valores no válidos en ruta y modelo', async () => {
+        const expiryDate = '2030-01-01';
+        const createPercentage = (code, discount) => request(app)
+            .post('/api/coupon/admin')
+            .set('x-auth-token', adminToken)
+            .send({ code, discount, type: 'percentage', expiryDate });
+
+        const created = await createPercentage('DECIMAL15', 15.5).expect(201);
+        expect(created.body.coupon.discount).toBe(15.5);
+        expect(created.body.coupon.type).toBe('percentage');
+        const couponId = created.body.coupon._id;
+
+        const updated = await request(app)
+            .put(`/api/coupon/admin/${couponId}`)
+            .set('x-auth-token', adminToken)
+            .send({ discount: 15.55 })
+            .expect(200);
+        expect(updated.body.coupon.discount).toBe(15.55);
+
+        const invalidValues = [
+            { code: 'CERO', discount: 0, message: 'mayor que 0' },
+            { code: 'NEGATIVO', discount: -5, message: 'mayor que 0' },
+            { code: 'MAYOR100', discount: 100.01, message: 'no puede ser mayor que 100' },
+            { code: 'TRESDEC', discount: 15.555, message: 'dos decimales' }
+        ];
+        for (const { code, discount, message } of invalidValues) {
+            const invalidCreate = await createPercentage(code, discount).expect(400);
+            expect(invalidCreate.body.success).toBe(false);
+            expect(invalidCreate.body.message).toMatch(message);
+            expect(invalidCreate.body).not.toHaveProperty('error');
+
+            const invalidUpdate = await request(app)
+                .put(`/api/coupon/admin/${couponId}`)
+                .set('x-auth-token', adminToken)
+                .send({ discount })
+                .expect(400);
+            expect(invalidUpdate.body.success).toBe(false);
+            expect(invalidUpdate.body.message).toMatch(message);
+            expect(invalidUpdate.body).not.toHaveProperty('error');
+        }
+
+        const unchanged = await Coupon.findById(couponId);
+        expect(unchanged.discount).toBe(15.55);
+        expect(await Coupon.findOne({ code: 'TRESDEC' })).toBeNull();
+
+        const integerCoupon = await request(app)
+            .put(`/api/coupon/admin/${coupon._id}`)
+            .set('x-auth-token', adminToken)
+            .send({ description: 'Cupón entero ya guardado' })
+            .expect(200);
+        expect(integerCoupon.body.coupon.discount).toBe(10);
+
+        const fixed = await request(app)
+            .post('/api/coupon/admin')
+            .set('x-auth-token', adminToken)
+            .send({ code: 'FIJO55', discount: 5.5, type: 'fixed', expiryDate })
+            .expect(201);
+        expect(fixed.body.coupon.discount).toBe(5.5);
+        expect(fixed.body.coupon.type).toBe('fixed');
+
+        const base = {
+            type: 'percentage',
+            expiryDate: new Date(expiryDate),
+            isActive: true
+        };
+        await expect(Coupon.create({ ...base, code: 'MODCERO', discount: 0 }))
+            .rejects.toThrow('El porcentaje debe ser mayor que 0');
+        await expect(Coupon.create({ ...base, code: 'MODTRES', discount: 15.555 }))
+            .rejects.toThrow('El porcentaje admite como máximo dos decimales');
+        await expect(Coupon.create({ ...base, code: 'MODCIEN', discount: 100.01 }))
+            .rejects.toThrow('El porcentaje no puede ser mayor que 100');
+        const modelValid = await Coupon.create({ ...base, code: 'MODDEC', discount: 15.5 });
+        expect(modelValid.discount).toBe(15.5);
+    });
+
     test('reseñas: rechazan un producto con operador', async () => {
         const response = await request(app)
             .post('/api/review')

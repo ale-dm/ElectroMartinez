@@ -151,7 +151,8 @@ const calculateCouponDiscount = (coupon, subtotalCents, now = new Date()) => {
 
     if (coupon.type === 'percentage') {
         const percentage = Math.max(0, Number(coupon.discount) || 0);
-        discountCents = Math.round((subtotal * percentage) / 100);
+        const percentageHundredths = Math.round(percentage * 100);
+        discountCents = Math.round((subtotal * percentageHundredths) / 10000);
 
         if (coupon.maxDiscount !== null && coupon.maxDiscount !== undefined) {
             const maxDiscountCents = Math.max(0, toCents(coupon.maxDiscount) || 0);
@@ -179,6 +180,38 @@ const normalizeCouponCode = (couponCode) => {
     if (typeof couponCode !== 'string') return null;
     const trimmed = couponCode.trim();
     return trimmed ? trimmed.toUpperCase() : null;
+};
+
+// Valida el descuento de un cupón según su tipo (se usa en la ruta y en el modelo).
+// Porcentaje: mayor que 0, hasta 100 y como máximo dos decimales. Fijo: no negativo.
+const validateCouponDiscountValue = (type, discount) => {
+    if (discount === null || discount === undefined || discount === '') {
+        return { valid: false, message: 'El descuento es obligatorio' };
+    }
+    if (typeof discount === 'boolean' || typeof discount === 'object') {
+        return { valid: false, message: 'El descuento debe ser un número válido' };
+    }
+    const value = typeof discount === 'string' ? Number(discount.trim()) : discount;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return { valid: false, message: 'El descuento debe ser un número válido' };
+    }
+
+    if (type === 'percentage') {
+        if (value <= 0) {
+            return { valid: false, message: 'El porcentaje debe ser mayor que 0' };
+        }
+        if (value > 100) {
+            return { valid: false, message: 'El porcentaje no puede ser mayor que 100' };
+        }
+        const scaled = value * 100;
+        if (Math.abs(scaled - Math.round(scaled)) > 1e-8) {
+            return { valid: false, message: 'El porcentaje admite como máximo dos decimales' };
+        }
+    } else if (value < 0) {
+        return { valid: false, message: 'El descuento no puede ser negativo' };
+    }
+
+    return { valid: true, message: null };
 };
 
 /**
@@ -422,6 +455,7 @@ module.exports = {
     calculateTotals,
     matchesExpectedTotal,
     normalizeCouponCode,
+    validateCouponDiscountValue,
     parseRequestedItems,
     resolveCartQuote
 };

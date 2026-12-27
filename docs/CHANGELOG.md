@@ -2,6 +2,15 @@
 
 Cambios por fecha, lo más nuevo arriba.
 
+## 2026-12-27 (cupones: porcentaje con decimales y tabla sin desbordes)
+
+- Fix #69: el formulario de cupones del panel admite porcentajes con hasta dos decimales (`step='0.01'`, mínimo 0,01 y máximo 100) y valida en el cliente con mensajes claros para 0, negativos, más de 100 y más de dos decimales; al editar un cupón con 15,5 % se muestra y guarda bien. Código y descripción llevan `maxLength` (20 y 200) como el modelo.
+- Servidor: `validateCouponDiscountValue` en `server/services/pricingService.js` valida porcentaje (>0, ≤100 y como máximo dos decimales) y mantiene el importe fijo como estaba (no negativo). La usan `POST/PUT /api/coupon/admin` y el validador del modelo `Coupon`; el `PUT` valida el tipo y descuento resultantes y guarda el documento para ejecutar los validadores. Los errores de validación responden 400 con el mensaje claro sin `error` interno; el 500 ya no devuelve `error.message`. Los cupones enteros existentes siguen igual.
+- Cálculo: el descuento porcentual se calcula con el porcentaje en centésimas y se redondea a céntimos enteros; el total y el IVA salen de esos céntimos. Ejemplo con 15,5 % sobre 19,99 €: descuento 3,10 €, total 16,89 € (1689 céntimos), también el importe que se manda a Stripe en modo de prueba.
+- Panel: `AdminCoupons.jsx` usa `flex-1 min-w-0` y paddings responsivos como el resto del panel, cabecera que envuelve en móvil y tabla con ancho fijo y mínimo de 880 px dentro de su propio `overflow-x-auto`; código y descripción largos parten dentro de la celda y no ensanchan la página. El modal también se adapta a 320 px.
+- Pruebas nuevas: `pricing.test.js` (cálculo con 15,5 % y redondeo), `stripe-checkout.test.js` (importe de 1689 céntimos y pedido con el cupón) e `input-validation.test.js` (crear/editar 15,5 y 15,55; rechazo en ruta y modelo de 0, negativos, 100,01 y 15,555; cupón entero existente y cupón fijo).
+- Comprobado: `(cd server && nice -n 19 npm test)` con 19 suites y 177 pruebas en verde; `(cd client && nice -n 19 npm run build)` en verde; con `agent-browser` contra la web compilada y un servidor simulado con un cupón de código y descripción largos: a 1280 px `scrollWidth` 1280, tabla de 912 px dentro de su contenedor, «Estado», «Acciones» y «Nuevo Cupón» visibles y sin celdas desbordadas; a 320 px `scrollWidth` 320, la tabla se desplaza sola (256/880) y el modal y su botón caben. `docs/SIGUIENTES_PASOS.md` no listaba #69, sin cambios. Prueba manual apuntada en `docs/planificacion/TAREAS.md` (T-56).
+
 ## 2026-12-26 (contacto: envío real por Resend, validación y límite)
 
 - Feature #28: `client/src/screens/Contact.jsx` deja de simular el envío y llama a `POST /api/contact`; solo vacía el formulario tras el 200 del servidor y muestra un aviso en español sin borrar lo escrito ante error, límite, falta de configuración o sin conexión; bloquea la doble pulsación con un ref y añade `maxLength` (100/254/150/5000) a los campos.

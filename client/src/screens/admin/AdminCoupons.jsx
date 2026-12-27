@@ -73,12 +73,29 @@ const AdminCoupons = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+        const discountValue = Number(formData.discount);
+        if (formData.type === 'percentage') {
+            if (!Number.isFinite(discountValue) || discountValue <= 0) {
+                toast.error('El porcentaje debe ser mayor que 0');
+                return;
+            }
+            if (discountValue > 100) {
+                toast.error('El porcentaje no puede ser mayor que 100');
+                return;
+            }
+            const scaled = discountValue * 100;
+            if (Math.abs(scaled - Math.round(scaled)) > 1e-8) {
+                toast.error('El porcentaje admite como máximo dos decimales');
+                return;
+            }
+        }
+
         try {
             const token = localStorage.getItem('token');
             
             const couponData = {
                 code: formData.code.toUpperCase(),
-                discount: parseFloat(formData.discount),
+                discount: discountValue,
                 type: formData.type,
                 minPurchase: formData.minPurchase ? parseFloat(formData.minPurchase) : 0,
                 maxDiscount: formData.maxDiscount ? parseFloat(formData.maxDiscount) : null,
@@ -172,7 +189,7 @@ const AdminCoupons = () => {
         return (
             <div className='flex flex-col md:flex-row'>
                 <AdminSidebar />
-                <div className='flex-1 p-8'>
+                <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                     <div className='text-center py-20'>
                         <span className='material-symbols-outlined animate-spin text-primary' style={{fontSize: '60px'}}>
                             progress_activity
@@ -188,18 +205,18 @@ const AdminCoupons = () => {
         <div className='flex flex-col md:flex-row bg-gray-50 min-h-screen'>
             <AdminSidebar />
             
-            <div className='flex-1 p-8'>
+            <div className='flex-1 min-w-0 p-4 sm:p-6 md:p-8'>
                 <Breadcrumbs items={[
                     { label: 'Dashboard', href: '/dashboard/admin' },
                     { label: 'Cupones' }
                 ]} />
 
-                <div className='bg-white rounded-lg shadow-lg p-6 mt-6'>
-                    <div className='flex justify-between items-center mb-6'>
-                        <h1 className='text-3xl font-bold text-secondary'>Gestión de Cupones</h1>
+                <div className='bg-white rounded-lg shadow-lg p-4 sm:p-6 mt-6'>
+                    <div className='flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6'>
+                        <h1 className='text-2xl sm:text-3xl font-bold text-secondary break-words'>Gestión de Cupones</h1>
                         <button
                             onClick={() => setShowModal(true)}
-                            className='bg-primary hover:bg-yellow-600 text-white px-6 py-2 rounded-lg flex items-center gap-2 transition-colors'
+                            className='bg-primary hover:bg-yellow-600 text-white px-6 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors whitespace-nowrap'
                         >
                             <span className='material-symbols-outlined'>add</span>
                             Nuevo Cupón
@@ -221,31 +238,41 @@ const AdminCoupons = () => {
 
                     {/* Tabla de Cupones */}
                     <div className='overflow-x-auto'>
-                        <table className='min-w-full'>
+                        <table className='w-full min-w-[880px] table-fixed'>
+                            <colgroup>
+                                <col className='w-[18%]' />
+                                <col className='w-[13%]' />
+                                <col className='w-[13%]' />
+                                <col className='w-[14%]' />
+                                <col className='w-[8%]' />
+                                <col className='w-[11%]' />
+                                <col className='w-[11%]' />
+                                <col className='w-[12%]' />
+                            </colgroup>
                             <thead className='bg-secondary text-white'>
                                 <tr>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Código
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Descuento
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Tipo
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Compra Mín.
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Usos
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Expira
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Estado
                                     </th>
-                                    <th className='px-6 py-3 text-left text-sm font-medium uppercase tracking-wider'>
+                                    <th className='px-2 py-3 text-left text-sm font-medium uppercase tracking-wider whitespace-nowrap'>
                                         Acciones
                                     </th>
                                 </tr>
@@ -253,7 +280,7 @@ const AdminCoupons = () => {
                             <tbody className='bg-white divide-y divide-gray-200'>
                                 {filteredCoupons.length === 0 ? (
                                     <tr>
-                                        <td colSpan='8' className='px-6 py-12 text-center text-gray-500'>
+                                        <td colSpan='8' className='px-4 py-12 text-center text-gray-500'>
                                             <span className='material-symbols-outlined text-gray-300' style={{fontSize: '80px'}}>
                                                 sell
                                             </span>
@@ -263,19 +290,19 @@ const AdminCoupons = () => {
                                 ) : (
                                     filteredCoupons.map((coupon) => (
                                         <tr key={coupon._id} className='hover:bg-gray-50 transition-colors'>
-                                            <td className='px-6 py-4 whitespace-nowrap'>
-                                                <div className='font-semibold text-primary text-base'>{coupon.code}</div>
+                                            <td className='px-2 py-4 align-top'>
+                                                <div className='font-semibold text-primary text-base break-words'>{coupon.code}</div>
                                                 {coupon.description && (
-                                                    <div className='text-sm text-gray-500 mt-1'>{coupon.description}</div>
+                                                    <div className='text-sm text-gray-500 mt-1 break-words'>{coupon.description}</div>
                                                 )}
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap'>
+                                            <td className='px-2 py-4 whitespace-nowrap'>
                                                 <span className='font-semibold text-green-600 text-base'>
                                                     {coupon.type === 'percentage' ? `${coupon.discount}%` : `${coupon.discount}€`}
                                                 </span>
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap'>
-                                                <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+                                            <td className='px-2 py-4 whitespace-nowrap'>
+                                                <span className={`px-2 py-1 rounded-full text-sm font-medium ${
                                                     coupon.type === 'percentage' 
                                                         ? 'bg-blue-100 text-blue-700' 
                                                         : 'bg-purple-100 text-purple-700'
@@ -283,22 +310,22 @@ const AdminCoupons = () => {
                                                     {coupon.type === 'percentage' ? 'Porcentaje' : 'Fijo'}
                                                 </span>
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap text-gray-700'>
+                                            <td className='px-2 py-4 whitespace-nowrap text-gray-700'>
                                                 {coupon.minPurchase ? `${coupon.minPurchase}€` : '-'}
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap text-gray-700'>
+                                            <td className='px-2 py-4 whitespace-nowrap text-gray-700'>
                                                 <span className='font-medium'>{coupon.usedCount}</span> 
                                                 {coupon.usageLimit ? ` / ${coupon.usageLimit}` : ''}
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap text-gray-700'>
+                                            <td className='px-2 py-4 whitespace-nowrap text-gray-700'>
                                                 {new Date(coupon.expiryDate).toLocaleDateString('es-ES', {
                                                     day: '2-digit',
                                                     month: '2-digit',
                                                     year: 'numeric'
                                                 })}
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap'>
-                                                <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+                                            <td className='px-2 py-4 whitespace-nowrap'>
+                                                <span className={`px-2 py-1 rounded-full text-sm font-medium ${
                                                     coupon.isActive 
                                                         ? 'bg-green-100 text-green-700' 
                                                         : 'bg-red-100 text-red-700'
@@ -306,7 +333,7 @@ const AdminCoupons = () => {
                                                     {coupon.isActive ? 'Activo' : 'Inactivo'}
                                                 </span>
                                             </td>
-                                            <td className='px-6 py-4 whitespace-nowrap'>
+                                            <td className='px-2 py-4 whitespace-nowrap'>
                                                 <div className='flex items-center gap-2'>
                                                     <button
                                                         onClick={() => handleEdit(coupon)}
@@ -345,7 +372,7 @@ const AdminCoupons = () => {
                 {showModal && (
                     <div className='fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50'>
                         <div className='bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto'>
-                            <div className='p-6'>
+                            <div className='p-4 sm:p-6'>
                                 <div className='flex justify-between items-center mb-6'>
                                     <h2 className='text-2xl font-bold text-secondary'>
                                         {editingCoupon ? 'Editar Cupón' : 'Nuevo Cupón'}
@@ -371,6 +398,7 @@ const AdminCoupons = () => {
                                                 onChange={handleChange}
                                                 className='w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none uppercase'
                                                 placeholder='VERANO2024'
+                                                maxLength='20'
                                                 required
                                             />
                                         </div>
@@ -400,11 +428,15 @@ const AdminCoupons = () => {
                                                 value={formData.discount}
                                                 onChange={handleChange}
                                                 className='w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
-                                                placeholder={formData.type === 'percentage' ? '10' : '15.00'}
-                                                min='0'
-                                                step={formData.type === 'percentage' ? '1' : '0.01'}
+                                                placeholder={formData.type === 'percentage' ? '15.5' : '15.00'}
+                                                min={formData.type === 'percentage' ? '0.01' : '0'}
+                                                max={formData.type === 'percentage' ? '100' : undefined}
+                                                step='0.01'
                                                 required
                                             />
+                                            {formData.type === 'percentage' && (
+                                                <p className='text-xs text-gray-500 mt-1'>Hasta 100 y dos decimales como máximo</p>
+                                            )}
                                         </div>
 
                                         <div>
@@ -481,6 +513,7 @@ const AdminCoupons = () => {
                                             onChange={handleChange}
                                             className='w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-primary focus:outline-none'
                                             placeholder='Descuento de verano para todos los productos'
+                                            maxLength='200'
                                             rows='3'
                                         />
                                     </div>
@@ -498,7 +531,7 @@ const AdminCoupons = () => {
                                         </label>
                                     </div>
 
-                                    <div className='flex justify-end gap-3 pt-4'>
+                                    <div className='flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4'>
                                         <button
                                             type='button'
                                             onClick={handleCloseModal}

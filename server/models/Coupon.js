@@ -1,5 +1,11 @@
 const mongoose = require('mongoose');
-const { validateCoupon, calculateCouponDiscount, toCents, fromCents } = require('../services/pricingService');
+const {
+    validateCoupon,
+    calculateCouponDiscount,
+    validateCouponDiscountValue,
+    toCents,
+    fromCents
+} = require('../services/pricingService');
 
 const couponSchema = new mongoose.Schema({
     code: {
@@ -14,7 +20,16 @@ const couponSchema = new mongoose.Schema({
     discount: {
         type: Number,
         required: [true, 'El descuento es obligatorio'],
-        min: [0, 'El descuento no puede ser negativo']
+        min: [0, 'El descuento no puede ser negativo'],
+        validate: {
+            validator: function (value) {
+                return validateCouponDiscountValue(this.type || 'percentage', value).valid;
+            },
+            message: function (props) {
+                const result = validateCouponDiscountValue(this.type || 'percentage', props.value);
+                return result.message || 'El descuento no es válido';
+            }
+        }
     },
     type: {
         type: String,
